@@ -10,6 +10,7 @@ try {
     $pdo = DB::getInstance();
     $stmt = $pdo->query("
         SELECT e.id, e.nome, e.email_login, e.mikrotik_ip, e.ativo, e.data_criacao,
+               (SELECT COUNT(*) FROM locations loc WHERE loc.estabelecimento_id = e.id) AS total_locations,
                (SELECT COUNT(*) FROM leads l WHERE l.estabelecimento_id = e.id) AS total_leads
         FROM estabelecimentos e
         ORDER BY e.data_criacao DESC
@@ -261,6 +262,7 @@ try {
                         <th>Nome</th>
                         <th>E-mail de Acesso</th>
                         <th>IP MikroTik</th>
+                        <th class="text-center">Unidades</th>
                         <th class="text-center">Leads</th>
                         <th class="text-center">Status</th>
                         <th>Cadastro</th>
@@ -273,6 +275,7 @@ try {
                         <td><strong class="fw-bold"><?= htmlspecialchars($e['nome']) ?></strong></td>
                         <td><?= htmlspecialchars($e['email_login']) ?></td>
                         <td><code class="text-muted"><?= htmlspecialchars($e['mikrotik_ip'] ?: '---') ?></code></td>
+                        <td class="text-center"><span class="badge bg-secondary"><?= (int) $e['total_locations'] ?></span></td>
                         <td class="text-center"><span class="badge bg-secondary"><?= $e['total_leads'] ?></span></td>
                         <td class="text-center">
                             <?php if ($e['ativo']): ?>

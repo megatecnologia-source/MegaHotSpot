@@ -59,9 +59,26 @@ require_once __DIR__ . '/auth.php';
                             </div>
                         </div>
 
-                        <!-- Seção 2: MikroTik -->
-                        <div class="section-title">2. Integração MikroTik (REST API)</div>
+                        <!-- Seção 2: Unidade Inicial & MikroTik -->
+                        <div class="section-title">2. Unidade Inicial (Location) & MikroTik</div>
                         <div class="row g-3 mb-4">
+                            <div class="col-md-4">
+                                <label class="form-label">Nome da Unidade</label>
+                                <input type="text" name="location_nome" class="form-control" placeholder="Ex: Unidade Matriz">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Tipo de Estabelecimento</label>
+                                <select name="location_tipo" class="form-select">
+                                    <option value="restaurante">Restaurante / Bar</option>
+                                    <option value="loja">Loja / Comércio</option>
+                                    <option value="academia">Academia</option>
+                                    <option value="clinica">Clínica / Consultório</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Endereço da Unidade</label>
+                                <input type="text" name="location_endereco" class="form-control" placeholder="Rua, nº, bairro">
+                            </div>
                             <div class="col-md-4">
                                 <label class="form-label">IP/Host do MikroTik</label>
                                 <input type="text" name="mikrotik_ip" class="form-control" placeholder="192.168.88.1">

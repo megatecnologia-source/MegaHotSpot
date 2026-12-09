@@ -1,9 +1,12 @@
 <?php
 /**
  * api/v1/gerar_pacote.php
- * Gera um arquivo ZIP personalizado para o MikroTik do cliente.
+ * Gera arquivo ZIP personalizado do portal captivo por location (ou fallback por estabelecimento).
  */
 require_once __DIR__ . '/../../config/security.php';
+require_once __DIR__ . '/../../config/app.php';
+require_once __DIR__ . '/../../config/db.php';
+
 secure_session_start();
 
 if (!isset($_SESSION['superadmin_id'])) {
@@ -11,100 +14,130 @@ if (!isset($_SESSION['superadmin_id'])) {
     exit("Não autorizado.");
 }
 
-require_once __DIR__ . '/../../config/db.php';
+$locationId = (int) ($_GET['location_id'] ?? 0);
+$estabId    = (int) ($_GET['id'] ?? 0);
 
-$id = (int) ($_GET['id'] ?? 0);
-if ($id <= 0) exit("ID inválido.");
+if ($locationId <= 0 && $estabId <= 0) {
+    exit("ID inválido.");
+}
 
 try {
     $pdo = DB::getInstance();
-    $stmt = $pdo->prepare("SELECT * FROM estabelecimentos WHERE id = ?");
-    $stmt->execute([$id]);
-    $est = $stmt->fetch(PDO::FETCH_ASSOC);
 
-    if (!$est) exit("Estabelecimento não encontrado.");
+    $location = null;
+    if ($locationId > 0) {
+        $stmt = $pdo->prepare("
+            SELECT l.id AS loc_id, l.nome AS loc_nome, l.cliente_token AS loc_token, e.*
+            FROM locations l
+            INNER JOIN estabelecimentos e ON e.id = l.estabelecimento_id
+            WHERE l.id = ?
+        ");
+        $stmt->execute([$locationId]);
+        $row = $stmt->fetch();
+        if (!$row) {
+            exit("Unidade não encontrada.");
+        }
+        $est      = $row;
+        $location = [
+            'id'    => $row['loc_id'],
+            'nome'  => $row['loc_nome'],
+            'token' => $row['loc_token'],
+        ];
+    } else {
+        $stmt = $pdo->prepare("SELECT * FROM estabelecimentos WHERE id = ?");
+        $stmt->execute([$estabId]);
+        $est = $stmt->fetch();
+        if (!$est) {
+            exit("Estabelecimento não encontrado.");
+        }
+    }
 
-    // 1. Gerar Bloco HOTSPOT_CONFIG
-    $lgpdTexto = $est['lgpd_texto_consentimento'] 
-        ?? 'Autorizo o uso dos meus dados conforme a LGPD — Lei 13.709/2018.';
-    
-    // Escapar aspas simples para o JS
-    $nomeEscaped = addslashes($est['nome']);
-    $lgpdTextoEscaped = addslashes($lgpdTexto);
-    $boasVindasEscaped = addslashes($est['boas_vindas']);
+    $tokenUso     = $location ? $location['token'] : $est['cliente_token'];
+    $locationNome = $location ? $location['nome'] : $est['nome'];
 
-    $logoUrl = $est['logo_url'];
-    $isLocalLogo = false;
-    $localLogoPath = '';
+    $lgpdTexto = $est['lgpd_texto_consentimento']
+        ?: 'Autorizo o uso dos meus dados conforme a LGPD — Lei 13.709/2018.';
+
+    $logoUrl          = (string) ($est['logo_url'] ?? '');
+    $isLocalLogo      = false;
+    $localLogoPath    = '';
     $mikrotikLogoPath = '';
 
     if (strpos($logoUrl, '/uploads/logos/') === 0) {
-        $isLocalLogo = true;
-        $baseDir = dirname(__DIR__, 2);
-        $localLogoPath = $baseDir . $logoUrl; 
-        $ext = pathinfo($localLogoPath, PATHINFO_EXTENSION) ?: 'png';
+        $isLocalLogo      = true;
+        $baseDir          = dirname(__DIR__, 2);
+        $localLogoPath    = $baseDir . $logoUrl;
+        $ext              = pathinfo($localLogoPath, PATHINFO_EXTENSION) ?: 'png';
         $mikrotikLogoPath = 'img/logo_cliente.' . $ext;
-        
-        $logoUrl = $mikrotikLogoPath; 
+        $logoUrl          = $mikrotikLogoPath;
     }
 
-    $configBlock = <<<JS
-const HOTSPOT_CONFIG = {
-  apiUrl : "https://api.megatecnologias.com/api/v1/sync.php",
-  token  : "{$est['cliente_token']}",
-  nome          : "{$nomeEscaped}",
-  logoUrl       : "{$logoUrl}",
-  corPrimaria   : "{$est['cor_primaria']}",
-  corSecundaria : "{$est['cor_secundaria']}",
-  corFundo1     : "{$est['cor_fundo1']}",
-  corFundo2     : "{$est['cor_fundo2']}",
-  boasVindas    : "{$boasVindasEscaped}",
-  lgpd: {
-    nomeEmpresa : "{$est['lgpd_nome_empresa']}",
-    cnpj        : "{$est['lgpd_cnpj']}",
-    emailDpo    : "{$est['lgpd_email_dpo']}",
-    urlPolitica : "{$est['lgpd_url_politica']}",
-    textoConsentimento: "{$lgpdTextoEscaped}",
-    textoRodape : "Dados protegidos. Não compartilhamos com terceiros sem autorização."
-  }
-};
-JS;
+    $configObj = [
+        'apiUrl'         => API_BASE_URL . '/api/v1/sync.php',
+        'syncStatusUrl'  => API_BASE_URL . '/api/v1/sync_status.php',
+        'visitUrl'       => API_BASE_URL . '/api/v1/visit.php',
+        'macCheckUrl'    => API_BASE_URL . '/api/v1/mac_check.php',
+        'token'          => $tokenUso,
+        'nome'           => $est['nome'],
+        'locationNome'   => $locationNome,
+        'logoUrl'        => $logoUrl,
+        'corPrimaria'    => $est['cor_primaria'],
+        'corSecundaria'  => $est['cor_secundaria'],
+        'corFundo1'      => $est['cor_fundo1'],
+        'corFundo2'      => $est['cor_fundo2'],
+        'boasVindas'     => $est['boas_vindas'] ?? '',
+        'consentVersion' => CONSENT_VERSION,
+        'lgpd'           => [
+            'nomeEmpresa'        => $est['lgpd_nome_empresa'] ?? '',
+            'cnpj'               => $est['lgpd_cnpj'] ?? '',
+            'emailDpo'           => $est['lgpd_email_dpo'] ?? '',
+            'urlPolitica'        => $est['lgpd_url_politica'] ?? '',
+            'textoConsentimento' => $lgpdTexto,
+            'textoRodape'        => 'Dados protegidos. Não compartilhamos com terceiros sem autorização.',
+        ],
+    ];
 
-    // 2. Ler e modificar o login.html
+    $jsonFlags   = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT;
+    $configBlock = 'const HOTSPOT_CONFIG = ' . json_encode($configObj, $jsonFlags) . ';';
+
     $templatePath = __DIR__ . '/../../hotspot/login.html';
-    if (!file_exists($templatePath)) exit("Template login.html não encontrado.");
-    
+    if (!file_exists($templatePath)) {
+        exit("Template login.html não encontrado.");
+    }
+
     $template = file_get_contents($templatePath);
-    
-    // Substitui o bloco HOTSPOT_CONFIG padrão pelo personalizado
     $loginPersonalizado = preg_replace(
         '/const HOTSPOT_CONFIG\s*=\s*\{.*?\};/s',
-        $configBlock,
+        str_replace('$', '\\$', $configBlock),
         $template
     );
 
-    // 3. Criar ZIP
-    $zip = new ZipArchive();
+    $aloginPath = __DIR__ . '/../../hotspot/alogin.html';
+    $aloginPersonalizado = file_exists($aloginPath)
+        ? preg_replace('/const HOTSPOT_CONFIG\s*=\s*\{.*?\};/s', str_replace('$', '\\$', $configBlock), file_get_contents($aloginPath))
+        : null;
+
+    $zip     = new ZipArchive();
     $tmpFile = tempnam(sys_get_temp_dir(), 'hotspot_');
-    
-    if ($zip->open($tmpFile, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== TRUE) {
+    if ($zip->open($tmpFile, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
         exit("Não foi possível criar o arquivo temporário ZIP.");
     }
 
-    // Adiciona o login.html personalizado
     $zip->addFromString('hotspot/login.html', $loginPersonalizado);
+    if ($aloginPersonalizado !== null) {
+        $zip->addFromString('hotspot/alogin.html', $aloginPersonalizado);
+    }
 
-    // Adiciona arquivos estáticos
     $hotspotDir = __DIR__ . '/../../hotspot/';
     $fixos = [
+        'index.html',
         'css/style.css',
-        'alogin.html',
         'status.html',
         'logout.html',
         'error.html',
         'md5.js',
         'img/user.svg',
-        'img/password.svg'
+        'img/password.svg',
     ];
 
     foreach ($fixos as $f) {
@@ -114,27 +147,24 @@ JS;
         }
     }
 
-    // Incluir o arquivo de logo fisicamente no ZIP se existir
-    if ($isLocalLogo && !empty($localLogoPath) && file_exists($localLogoPath)) {
-        if (!$zip->addFile($localLogoPath, 'hotspot/' . $mikrotikLogoPath)) {
-            // Se falhar ao adicionar, talvez logar ou apenas ignorar
-        }
+    if ($isLocalLogo && $localLogoPath !== '' && file_exists($localLogoPath)) {
+        $zip->addFile($localLogoPath, 'hotspot/' . $mikrotikLogoPath);
     }
 
     $zip->close();
 
-    // 4. Servir para download
-    $slug = preg_replace('/[^a-z0-9]+/', '-', strtolower($est['nome']));
+    $slugBase = $location ? ($est['nome'] . '-' . $location['nome']) : $est['nome'];
+    $slug     = trim(preg_replace('/[^a-z0-9]+/', '-', strtolower($slugBase)), '-');
+
     header('Content-Type: application/zip');
     header('Content-Disposition: attachment; filename="hotspot-' . $slug . '.zip"');
     header('Content-Length: ' . filesize($tmpFile));
     header('Pragma: no-cache');
     header('Expires: 0');
     readfile($tmpFile);
-    
+
     unlink($tmpFile);
     exit;
-
 } catch (Throwable $e) {
-    exit("Erro ao gerar pacote: " . $e->getMessage());
+    exit("Erro ao gerar pacote.");
 }

@@ -28,7 +28,6 @@
 body {
   font-family: var(--font-body);
   background-color: var(--bg-color);
-  /* CSS Grid Pattern */
   background-image: 
     linear-gradient(var(--border-color) 1px, transparent 1px),
     linear-gradient(90deg, var(--border-color) 1px, transparent 1px);
@@ -46,34 +45,48 @@ body {
 /* Layout & Structure */
 .hs-wrapper {
   width: 100%;
-  max-width: 440px;
+  max-width: 460px;
   position: relative;
 }
 
 /* The Terminal Card */
 .hs-card {
   background-color: rgba(10, 10, 15, 0.95);
-  border: 2px solid var(--fg-color); /* Strong border */
-  border-radius: 0; /* Sharp edges */
-  padding: 2.5rem 2rem;
-  box-shadow: 8px 8px 0px 0px var(--border-color); /* Hard shadow */
+  border: 2px solid var(--fg-color);
+  border-radius: 0;
+  padding: 2rem 1.75rem;
+  box-shadow: 8px 8px 0px 0px var(--border-color);
   position: relative;
 }
 
-/* Asymmetrical Header */
+/* Header */
 .hs-header {
-  margin-bottom: 2rem;
+  margin-bottom: 1.5rem;
   border-bottom: 1px solid var(--border-color);
   padding-bottom: 1rem;
 }
 
+.hs-logo {
+  max-height: 52px;
+  max-width: 180px;
+  margin-bottom: 0.75rem;
+  display: block;
+}
+
 .hs-nome-estab {
   font-family: var(--font-display);
-  font-size: 1.5rem;
+  font-size: 1.4rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--cor-primaria);
+}
+
+.hs-location-tag {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  color: var(--muted-color);
+  margin-top: 0.25rem;
 }
 
 .hs-subtitulo {
@@ -82,11 +95,11 @@ body {
   margin-top: 0.5rem;
 }
 
-/* Tabs as "Buttons" in a control panel */
+/* Tabs */
 .hs-tabs {
   display: flex;
   gap: 0;
-  margin-bottom: 2rem;
+  margin-bottom: 1.5rem;
   border: 1px solid var(--border-color);
 }
 
@@ -115,7 +128,19 @@ body {
 
 /* Forms & Fields */
 .hs-field {
-  margin-bottom: 1.5rem;
+  margin-bottom: 1.15rem;
+}
+
+.hs-field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+@media (max-width: 480px) {
+  .hs-field-row {
+    grid-template-columns: 1fr;
+  }
 }
 
 .hs-field label {
@@ -123,31 +148,39 @@ body {
   font-size: 0.75rem;
   font-weight: 600;
   color: var(--muted-color);
-  margin-bottom: 0.5rem;
+  margin-bottom: 0.4rem;
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
 
-.hs-field input {
+.hs-field label .opt {
+  font-weight: 400;
+  text-transform: none;
+  opacity: 0.8;
+}
+
+.hs-field input,
+.hs-field select {
   width: 100%;
-  padding: 0.75rem;
+  padding: 0.7rem;
   background: #12121a;
   border: 1px solid var(--border-color);
   color: var(--fg-color);
   font-family: var(--font-body);
-  font-size: 0.95rem;
+  font-size: 0.9rem;
   border-radius: 0;
   outline: none;
   transition: border-color 0.2s;
 }
 
-.hs-field input:focus {
+.hs-field input:focus,
+.hs-field select:focus {
   border-color: var(--cor-primaria);
 }
 
 /* Custom Checkbox for LGPD */
 .hs-lgpd-bloco {
-  margin-bottom: 2rem;
+  margin-bottom: 1.5rem;
   padding: 1rem;
   border: 1px solid var(--border-color);
   background: #12121a;
@@ -168,10 +201,17 @@ body {
   accent-color: var(--cor-primaria);
 }
 
+.hs-lgpd-rodape {
+  font-size: 0.7rem;
+  color: var(--muted-color);
+  margin-top: 0.6rem;
+  opacity: 0.8;
+}
+
 /* Buttons */
 .hs-btn-primary {
   width: 100%;
-  padding: 1rem;
+  padding: 0.95rem;
   background-color: transparent;
   color: var(--fg-color);
   border: 2px solid var(--cor-primaria);
@@ -195,13 +235,46 @@ body {
   cursor: not-allowed;
 }
 
+.hs-btn-secondary {
+  width: 100%;
+  margin-top: 0.75rem;
+  padding: 0.8rem;
+  background-color: transparent;
+  color: var(--cor-primaria);
+  border: 1px solid var(--cor-primaria);
+  font-family: var(--font-display);
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.hs-btn-secondary:hover {
+  background-color: var(--cor-primaria);
+  color: #fff;
+}
+
+.hs-link-alt {
+  margin-top: 1.25rem;
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--muted-color);
+}
+
+.hs-link-alt a {
+  color: var(--cor-primaria);
+  text-decoration: none;
+  border-bottom: 1px solid var(--cor-primaria);
+}
+
 /* Alerts */
 .hs-alert {
-  padding: 1rem;
+  padding: 0.9rem;
   border: 1px solid transparent;
   font-size: 0.8rem;
-  margin-bottom: 1.5rem;
+  margin-bottom: 1.25rem;
   font-family: var(--font-display);
+  line-height: 1.4;
 }
 
 .hs-alert-error {
@@ -212,6 +285,12 @@ body {
 
 .hs-alert-info {
   border-color: var(--cor-primaria);
-  color: var(--cor-primaria);
-  background: rgba(108, 99, 255, 0.1);
+  color: var(--fg-color);
+  background: rgba(108, 99, 255, 0.12);
+}
+
+.hs-alert-warn {
+  border-color: #eab308;
+  color: #eab308;
+  background: rgba(234, 179, 8, 0.1);
 }

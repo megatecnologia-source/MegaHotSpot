@@ -18,34 +18,32 @@
         <input type="hidden" name="dst" value="$(link-orig)" />
         <input type="hidden" name="popup" value="false" />
     </form>
-    <script src="/md5.js"></script>
+    <script src="md5.js"></script>
     $(endif)
 
-    <!-- 2. Bloco de configuração por cliente (HOTSPOT_CONFIG) -->
+    <!-- 2. Bloco de configuração por unidade/estabelecimento (HOTSPOT_CONFIG) -->
     <script>
     const HOTSPOT_CONFIG = {
-        // Integração API
-        apiUrl : "https://api.megatecnologias.com/api/v1/sync.php",
-        token  : "UUID-DO-ESTABELECIMENTO",
-
-        // Identidade visual
-        nome          : "Nome do Estabelecimento",
-        logoUrl       : "https://api.megatecnologias.com/logos/nome-slug.png",
-        corPrimaria   : "#6C63FF",  // botões, abas ativas, links, foco
-        corSecundaria : "#4CAF50",
-        corFundo1     : "#0f0f1a",  // início do gradiente de fundo
-        corFundo2     : "#1a1a3e",  // fim do gradiente de fundo
-        boasVindas    : "Bem-vindo! Conecte-se ao Wi-Fi grátis.",
-
-        // LGPD (Lei 13.709/2018)
+        apiUrl         : "https://api.megatecnologias.com/api/v1/sync.php",
+        syncStatusUrl  : "https://api.megatecnologias.com/api/v1/sync_status.php",
+        visitUrl       : "https://api.megatecnologias.com/api/v1/visit.php",
+        macCheckUrl    : "https://api.megatecnologias.com/api/v1/mac_check.php",
+        token          : "UUID-DA-LOCATION-OU-ESTABELECIMENTO",
+        nome           : "Nome do Estabelecimento",
+        locationNome   : "",
+        logoUrl        : "https://api.megatecnologias.com/logos/nome-slug.png",
+        corPrimaria    : "#6C63FF",
+        corSecundaria  : "#4CAF50",
+        corFundo1      : "#0f0f1a",
+        corFundo2      : "#1a1a3e",
+        boasVindas     : "Bem-vindo! Conecte-se ao Wi-Fi grátis.",
+        consentVersion : "1.0",
         lgpd: {
             nomeEmpresa : "Empresa Ltda.",
             cnpj        : "00.000.000/0001-00",
             emailDpo    : "privacidade@empresa.com.br",
-            urlPolitica : "",  // vazio se não tiver página própria
-            textoConsentimento: "Autorizo o uso dos meus dados (nome, CPF, WhatsApp e e-mail) "
-                + "por <strong>Empresa Ltda.</strong> para fins de comunicação comercial e "
-                + "relacionamento, conforme a <strong>LGPD — Lei 13.709/2018</strong>.",
+            urlPolitica : "",
+            textoConsentimento: "Autorizo o uso dos meus dados conforme a <strong>LGPD — Lei 13.709/2018</strong>.",
             textoRodape : "Dados protegidos. Não compartilhamos com terceiros sem autorização."
         }
     };
@@ -59,13 +57,14 @@
             <div class="hs-header">
                 <img id="hs-logo" src="" alt="" class="hs-logo hidden" />
                 <h1 class="hs-nome-estab"></h1>
+                <div id="hs-location-tag" class="hs-location-tag hidden"></div>
                 <p class="hs-subtitulo"></p>
             </div>
 
             <!-- Abas -->
             <div class="hs-tabs">
-                <button class="hs-tab-btn active" data-tab="novo">Primeiro Acesso</button>
-                <button class="hs-tab-btn" data-tab="retorno">Já tenho cadastro</button>
+                <button type="button" class="hs-tab-btn active" data-tab="novo">Primeiro Acesso</button>
+                <button type="button" class="hs-tab-btn" data-tab="retorno">Já tenho cadastro</button>
             </div>
 
             <!-- Mensagem de erro do MikroTik -->
@@ -73,30 +72,63 @@
             <div class="hs-alert hs-alert-error">$(error)</div>
             $(endif)
 
+            <!-- Alerta de revalidação periódica (6 meses) -->
+            <div id="reval-banner" class="hs-alert hs-alert-warn hidden">
+                Seu cadastro completou mais de 6 meses. Confirme ou atualize seus dados e o consentimento para continuar conectando.
+            </div>
+
             <!-- Alerta dinâmico JS -->
             <div id="js-alert" class="hs-alert hidden"></div>
+            <button type="button" id="btn-retry-sync" class="hs-btn-secondary hidden">Tentar novamente</button>
 
-            <!-- ABA: Primeiro Acesso -->
+            <!-- ABA: Primeiro Acesso / Recadastro -->
             <div id="tab-novo" class="hs-tab-content active">
                 <form id="form-novo" novalidate>
                     <div class="hs-field">
                         <label for="f-nome">Nome completo</label>
                         <input type="text" id="f-nome" name="nome" placeholder="Seu nome completo" autocomplete="name" required />
                     </div>
-                    <div class="hs-field">
-                        <label for="f-cpf">CPF</label>
-                        <input type="tel" id="f-cpf" name="cpf" placeholder="000.000.000-00" maxlength="14" required />
-                    </div>
-                    <div class="hs-field">
-                        <label for="f-whatsapp">WhatsApp (com DDD)</label>
-                        <input type="tel" id="f-whatsapp" name="whatsapp" placeholder="(11) 99999-0000" maxlength="15" required />
-                    </div>
-                    <div class="hs-field">
-                        <label for="f-email">E-mail <span class="opt">(opcional)</span></label>
-                        <input type="email" id="f-email" name="email" placeholder="seu@email.com" autocomplete="email" />
+
+                    <div class="hs-field-row">
+                        <div class="hs-field">
+                            <label for="f-cpf">CPF</label>
+                            <input type="tel" id="f-cpf" name="cpf" placeholder="000.000.000-00" maxlength="14" required />
+                        </div>
+                        <div class="hs-field">
+                            <label for="f-whatsapp">WhatsApp (DDD)</label>
+                            <input type="tel" id="f-whatsapp" name="whatsapp" placeholder="(11) 99999-0000" maxlength="15" required />
+                        </div>
                     </div>
 
-                    <!-- Bloco LGPD (Injetado via JS ou fixo) -->
+                    <div class="hs-field-row">
+                        <div class="hs-field">
+                            <label for="f-nascimento">Nascimento</label>
+                            <input type="date" id="f-nascimento" name="data_nascimento" required />
+                        </div>
+                        <div class="hs-field">
+                            <label for="f-genero">Gênero</label>
+                            <select id="f-genero" name="genero" required>
+                                <option value="">Selecione...</option>
+                                <option value="feminino">Feminino</option>
+                                <option value="masculino">Masculino</option>
+                                <option value="outro">Outro</option>
+                                <option value="prefiro_nao_informar">Prefiro não informar</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="hs-field-row">
+                        <div class="hs-field">
+                            <label for="f-instagram">Instagram <span class="opt">(sem @, opcional)</span></label>
+                            <input type="text" id="f-instagram" name="instagram" placeholder="seu.usuario" maxlength="100" />
+                        </div>
+                        <div class="hs-field">
+                            <label for="f-email">E-mail <span class="opt">(opcional)</span></label>
+                            <input type="email" id="f-email" name="email" placeholder="seu@email.com" autocomplete="email" />
+                        </div>
+                    </div>
+
+                    <!-- Bloco LGPD -->
                     <div id="lgpd-container"></div>
 
                     <button type="submit" id="btn-novo" class="hs-btn-primary">
@@ -123,8 +155,8 @@
                     </button>
                 </form>
                 <p class="hs-link-alt">
-                    Trocou de celular? 
-                    <a href="#" id="link-recadastro">Faça novo cadastro</a>
+                    Trocou de celular ou precisa atualizar dados?
+                    <a href="#" id="link-recadastro">Atualizar cadastro</a>
                 </p>
             </div>
 
@@ -132,28 +164,40 @@
     </div><!-- /.hs-wrapper -->
 
     <script>
-    // --- LÓGICA DO PORTAL CAPTIVO ---
+    // --- LÓGICA DO PORTAL CAPTIVO (SPRINT 8) ---
+    // Limitação documentada (8.14): dispositivos iOS/Android modernos utilizam MAC aleatório;
+    // quando o MAC mudar ou não houver cookie local válido, o fluxo utiliza o login manual (CPF + 4 dígitos do WhatsApp).
 
-    function apenasNumeros(str) { return str.replace(/\D/g, ''); }
+    const STORAGE_KEY = 'hs_auth_' + HOTSPOT_CONFIG.token;
+    let pendingSyncContext = null;
+
+    function apenasNumeros(str) { return String(str || '').replace(/\D/g, ''); }
     function ultimosN(str, n) { const s = apenasNumeros(str); return s.slice(-n); }
 
-    // Máscaras
+    function formatarCPF(digits) {
+        let v = apenasNumeros(digits).slice(0, 11);
+        v = v.replace(/(\d{3})(\d)/, '$1.$2');
+        v = v.replace(/(\d{3})\.(\d{3})(\d)/, '$1.$2.$3');
+        v = v.replace(/(\d{3})\.(\d{3})\.(\d{3})(\d)/, '$1.$2.$3-$4');
+        return v;
+    }
+
+    function formatarWhatsApp(digits) {
+        let v = apenasNumeros(digits).slice(0, 11);
+        if (v.length > 2) v = '(' + v.slice(0, 2) + ') ' + v.slice(2);
+        if (v.length > 10) v = v.slice(0, 10) + '-' + v.slice(10);
+        return v;
+    }
+
     function aplicarMascaraCPF(input) {
         input.addEventListener('input', () => {
-            let v = apenasNumeros(input.value).slice(0, 11);
-            v = v.replace(/(\d{3})(\d)/, '$1.$2');
-            v = v.replace(/(\d{3})\.(\d{3})(\d)/, '$1.$2.$3');
-            v = v.replace(/(\d{3})\.(\d{3})\.(\d{3})(\d)/, '$1.$2.$3-$4');
-            input.value = v;
+            input.value = formatarCPF(input.value);
         });
     }
 
     function aplicarMascaraWhatsApp(input) {
         input.addEventListener('input', () => {
-            let v = apenasNumeros(input.value).slice(0, 11);
-            if (v.length > 2) v = '(' + v.slice(0,2) + ') ' + v.slice(2);
-            if (v.length > 10) v = v.slice(0,10) + '-' + v.slice(10);
-            input.value = v;
+            input.value = formatarWhatsApp(input.value);
         });
     }
 
@@ -161,13 +205,35 @@
         cpf = apenasNumeros(cpf);
         if (cpf.length !== 11 || /^(\d)\1+$/.test(cpf)) return false;
         let soma = 0;
-        for (let i = 0; i < 9; i++) soma += parseInt(cpf[i]) * (10 - i);
+        for (let i = 0; i < 9; i++) soma += parseInt(cpf[i], 10) * (10 - i);
         let r = (soma * 10) % 11; if (r === 10 || r === 11) r = 0;
-        if (r !== parseInt(cpf[9])) return false;
+        if (r !== parseInt(cpf[9], 10)) return false;
         soma = 0;
-        for (let i = 0; i < 10; i++) soma += parseInt(cpf[i]) * (11 - i);
+        for (let i = 0; i < 10; i++) soma += parseInt(cpf[i], 10) * (11 - i);
         r = (soma * 10) % 11; if (r === 10 || r === 11) r = 0;
-        return r === parseInt(cpf[10]);
+        return r === parseInt(cpf[10], 10);
+    }
+
+    function validarIdadeMinima(dateStr, minYears = 13) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
+        const parts = dateStr.split('-').map(Number);
+        const nasc = new Date(parts[0], parts[1] - 1, parts[2]);
+        if (nasc.getFullYear() !== parts[0] || (nasc.getMonth() + 1) !== parts[1] || nasc.getDate() !== parts[2]) {
+            return false;
+        }
+        const hoje = new Date();
+        if (nasc > hoje) return false;
+        let idade = hoje.getFullYear() - nasc.getFullYear();
+        const m = hoje.getMonth() - nasc.getMonth();
+        if (m < 0 || (m === 0 && hoje.getDate() < nasc.getDate())) idade--;
+        return idade >= minYears;
+    }
+
+    function validarInstagram(raw) {
+        const v = raw.trim();
+        if (v === '') return true;
+        if (v.startsWith('@') || /\s/.test(v)) return false;
+        return /^[a-zA-Z0-9._]{1,100}$/.test(v);
     }
 
     function showAlert(msg, tipo = 'error') {
@@ -177,7 +243,10 @@
         el.classList.remove('hidden');
     }
 
-    function hideAlert() { document.getElementById('js-alert').classList.add('hidden'); }
+    function hideAlert() {
+        document.getElementById('js-alert').classList.add('hidden');
+        document.getElementById('btn-retry-sync').classList.add('hidden');
+    }
 
     function setLoading(btnEl, loading) {
         btnEl.querySelector('.btn-text').classList.toggle('hidden', loading);
@@ -185,17 +254,62 @@
         btnEl.disabled = loading;
     }
 
+    function saveLocalCreds(data) {
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        } catch (e) { /* ignore storage restrictions */ }
+    }
+
+    function getLocalCreds() {
+        try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            return raw ? JSON.parse(raw) : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function prefillFormFromLocal(saved) {
+        if (!saved) return;
+        if (saved.nome) document.getElementById('f-nome').value = saved.nome;
+        if (saved.cpf) document.getElementById('f-cpf').value = formatarCPF(saved.cpf);
+        if (saved.whatsapp) document.getElementById('f-whatsapp').value = formatarWhatsApp(saved.whatsapp);
+        if (saved.email) document.getElementById('f-email').value = saved.email;
+        if (saved.instagram) document.getElementById('f-instagram').value = saved.instagram;
+        if (saved.data_nascimento) document.getElementById('f-nascimento').value = saved.data_nascimento;
+        if (saved.genero) document.getElementById('f-genero').value = saved.genero;
+    }
+
+    function openRevalidationTab(prefillCpf) {
+        document.getElementById('reval-banner').classList.remove('hidden');
+        const saved = getLocalCreds();
+        prefillFormFromLocal(saved);
+        if (prefillCpf) {
+            document.getElementById('f-cpf').value = formatarCPF(prefillCpf);
+        }
+        document.querySelector('[data-tab="novo"]').click();
+    }
+
     function fazerLoginMikroTik(cpf, senha) {
         cpf = apenasNumeros(cpf);
         const chapId = '$(chap-id)';
-        if (chapId) {
+        if (chapId && chapId !== '$(chap-id)') {
+            document.getElementById('h-username').value = cpf;
+            document.getElementById('h-password').value = hexMD5(chapId + senha + '$(chap-challenge)');
+            document.sendin.submit();
+        } else if (chapId && typeof hexMD5 === 'function' && document.sendin) {
             document.getElementById('h-username').value = cpf;
             document.getElementById('h-password').value = hexMD5(chapId + senha + '$(chap-challenge)');
             document.sendin.submit();
         } else {
             const f = document.createElement('form');
-            f.method = 'post'; f.action = '$(link-login-only)';
-            const addInput = (name, val) => { const i = document.createElement('input'); i.type='hidden'; i.name=name; i.value=val; f.appendChild(i); };
+            f.method = 'post';
+            f.action = '$(link-login-only)';
+            const addInput = (name, val) => {
+                const i = document.createElement('input');
+                i.type = 'hidden'; i.name = name; i.value = val;
+                f.appendChild(i);
+            };
             addInput('username', cpf);
             addInput('password', senha);
             addInput('dst', '$(link-orig)');
@@ -204,11 +318,115 @@
         }
     }
 
-    // Inicialização da UI e Branding
+    async function registrarVisita(payload) {
+        if (!HOTSPOT_CONFIG.visitUrl) return;
+        try {
+            await fetch(HOTSPOT_CONFIG.visitUrl, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Auth-Token': HOTSPOT_CONFIG.token
+                },
+                body: JSON.stringify(payload),
+                keepalive: true
+            });
+        } catch (e) { /* graceful */ }
+    }
+
+    async function consultarSyncStatus(cpfHash) {
+        const res = await fetch(
+            HOTSPOT_CONFIG.syncStatusUrl + '?cpf_hash=' + encodeURIComponent(cpfHash),
+            {
+                method: 'GET',
+                headers: { 'X-Auth-Token': HOTSPOT_CONFIG.token }
+            }
+        );
+        if (!res.ok) throw new Error('status_http_' + res.status);
+        return await res.json();
+    }
+
+    async function aguardarSyncELogar(cpfLimpo, senha4, cpfHash, btn) {
+        const maxMs = 35000;
+        const intervalMs = 3000;
+        const inicio = Date.now();
+        pendingSyncContext = { cpfLimpo, senha4, cpfHash, btn };
+
+        while ((Date.now() - inicio) <= maxMs) {
+            const decorrido = Math.floor((Date.now() - inicio) / 1000);
+            showAlert(`Cadastro salvo! Sincronizando acesso com o roteador (${decorrido}s)...`, 'info');
+            try {
+                const st = await consultarSyncStatus(cpfHash);
+                if (st.status === 'synced') {
+                    showAlert('Acesso liberado! Conectando...', 'info');
+                    fazerLoginMikroTik(cpfLimpo, senha4);
+                    return;
+                }
+                if (st.status === 'error') {
+                    break;
+                }
+            } catch (err) {
+                // continua tentando até esgotar janela de 35s
+            }
+            await new Promise(r => setTimeout(r, intervalMs));
+        }
+
+        setLoading(btn, false);
+        showAlert('Ainda estamos liberando seu acesso, toque em Tentar novamente.', 'warn');
+        document.getElementById('btn-retry-sync').classList.remove('hidden');
+    }
+
+    async function tentarRetornoAutomaticoPorMac() {
+        const macAtual = '$(mac)';
+        const hasError = '$(error)';
+        if (hasError && hasError !== '' && hasError !== '$(error)') return;
+        if (!macAtual || macAtual === '$(mac)') return;
+
+        const saved = getLocalCreds();
+        if (!saved || !saved.cpf || !saved.senha4 || !saved.cpf_hash) return;
+
+        try {
+            const res = await fetch(HOTSPOT_CONFIG.macCheckUrl, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Auth-Token': HOTSPOT_CONFIG.token
+                },
+                body: JSON.stringify({ mac: macAtual, cpf_hash: saved.cpf_hash })
+            });
+            if (!res.ok) return;
+            const check = await res.json();
+            if (!check.known) return;
+
+            if (check.needs_revalidation) {
+                openRevalidationTab(saved.cpf);
+                return;
+            }
+
+            if (check.eligible) {
+                showAlert('Dispositivo reconhecido! Reconectando automaticamente...', 'info');
+                await registrarVisita({
+                    cpf_hash: saved.cpf_hash,
+                    mac: macAtual,
+                    ip: '$(ip)',
+                    source: 'return'
+                });
+                fazerLoginMikroTik(saved.cpf, saved.senha4);
+            }
+        } catch (err) {
+            // fallback silencioso para login manual
+        }
+    }
+
     function initUI() {
         document.querySelector('.hs-nome-estab').textContent = HOTSPOT_CONFIG.nome;
         document.querySelector('.hs-subtitulo').textContent = HOTSPOT_CONFIG.boasVindas;
-        
+
+        if (HOTSPOT_CONFIG.locationNome && HOTSPOT_CONFIG.locationNome !== HOTSPOT_CONFIG.nome) {
+            const tag = document.getElementById('hs-location-tag');
+            tag.textContent = 'Unidade: ' + HOTSPOT_CONFIG.locationNome;
+            tag.classList.remove('hidden');
+        }
+
         if (HOTSPOT_CONFIG.logoUrl) {
             const img = document.getElementById('hs-logo');
             img.src = HOTSPOT_CONFIG.logoUrl;
@@ -216,16 +434,14 @@
             img.classList.remove('hidden');
         }
 
-        // Aplicar Cores
         const root = document.documentElement;
         if (HOTSPOT_CONFIG.corPrimaria) root.style.setProperty('--cor-primaria', HOTSPOT_CONFIG.corPrimaria);
         if (HOTSPOT_CONFIG.corSecundaria) root.style.setProperty('--cor-secundaria', HOTSPOT_CONFIG.corSecundaria);
         if (HOTSPOT_CONFIG.corFundo1) root.style.setProperty('--bg-color', HOTSPOT_CONFIG.corFundo1);
 
-        // Renderizar LGPD
         const lgpd = HOTSPOT_CONFIG.lgpd;
         if (lgpd) {
-            const html = `
+            document.getElementById('lgpd-container').innerHTML = `
                 <div class="hs-lgpd-bloco">
                     <label class="hs-lgpd-check">
                         <input type="checkbox" id="lgpd-consent" required />
@@ -234,52 +450,80 @@
                     <p class="hs-lgpd-rodape">${lgpd.textoRodape}</p>
                 </div>
             `;
-            document.getElementById('lgpd-container').innerHTML = html;
         }
 
-        // Aplicar Máscaras
         aplicarMascaraCPF(document.getElementById('f-cpf'));
         aplicarMascaraCPF(document.getElementById('r-cpf'));
         aplicarMascaraWhatsApp(document.getElementById('f-whatsapp'));
+
+        tentarRetornoAutomaticoPorMac();
     }
 
     // Alternância de abas
     document.querySelectorAll('.hs-tab-btn').forEach(btn => {
         btn.addEventListener('click', () => {
+            hideAlert();
             document.querySelectorAll('.hs-tab-btn').forEach(b => b.classList.remove('active'));
             document.querySelectorAll('.hs-tab-content').forEach(c => {
-                c.classList.add('hidden'); c.classList.remove('active');
+                c.classList.add('hidden');
+                c.classList.remove('active');
             });
             btn.classList.add('active');
             const tab = document.getElementById('tab-' + btn.dataset.tab);
-            tab.classList.remove('hidden'); tab.classList.add('active');
+            tab.classList.remove('hidden');
+            tab.classList.add('active');
         });
     });
 
     document.getElementById('link-recadastro').addEventListener('click', e => {
         e.preventDefault();
+        prefillFormFromLocal(getLocalCreds());
         document.querySelector('[data-tab="novo"]').click();
     });
 
-    // Submissão: Novo Cadastro
+    document.getElementById('btn-retry-sync').addEventListener('click', async () => {
+        if (!pendingSyncContext) return;
+        const { cpfLimpo, senha4, cpfHash, btn } = pendingSyncContext;
+        hideAlert();
+        setLoading(btn, true);
+        try {
+            const st = await consultarSyncStatus(cpfHash);
+            if (st.status === 'synced') {
+                fazerLoginMikroTik(cpfLimpo, senha4);
+                return;
+            }
+        } catch (err) { /* fallback abaixo */ }
+        // Caso já tenha sido criado, tenta liberar no MikroTik ou reiniciar polling
+        await aguardarSyncELogar(cpfLimpo, senha4, cpfHash, btn);
+    });
+
+    // Submissão: Novo Cadastro / Recadastro
     document.getElementById('form-novo').addEventListener('submit', async function(e) {
         e.preventDefault();
         hideAlert();
 
-        const nome     = document.getElementById('f-nome').value.trim();
-        const cpf      = document.getElementById('f-cpf').value.trim();
-        const whatsapp = document.getElementById('f-whatsapp').value.trim();
-        const email    = document.getElementById('f-email').value.trim();
-        const btn      = document.getElementById('btn-novo');
-        const consent  = document.getElementById('lgpd-consent');
+        const nome           = document.getElementById('f-nome').value.trim();
+        const cpf            = document.getElementById('f-cpf').value.trim();
+        const whatsapp       = document.getElementById('f-whatsapp').value.trim();
+        const dataNascimento = document.getElementById('f-nascimento').value.trim();
+        const genero         = document.getElementById('f-genero').value;
+        const instagram      = document.getElementById('f-instagram').value.trim();
+        const email          = document.getElementById('f-email').value.trim();
+        const consent        = document.getElementById('lgpd-consent');
+        const btn            = document.getElementById('btn-novo');
 
         if (!nome) { showAlert('Informe seu nome completo.'); return; }
         if (!validarCPF(cpf)) { showAlert('CPF inválido.'); return; }
-        const wNums = apenasNumeros(whatsapp);
-        if (wNums.length < 10 || wNums.length > 11) { showAlert('WhatsApp inválido.'); return; }
-        if (consent && !consent.checked) { showAlert('Você precisa aceitar os termos LGPD.'); return; }
 
-        const senha4 = ultimosN(whatsapp, 4);
+        const wNums = apenasNumeros(whatsapp);
+        if (wNums.length < 10 || wNums.length > 11) { showAlert('WhatsApp inválido. Informe DDD + número.'); return; }
+        if (!validarIdadeMinima(dataNascimento, 13)) { showAlert('Informe uma data de nascimento válida (idade mínima de 13 anos).'); return; }
+        if (!genero) { showAlert('Selecione seu gênero.'); return; }
+        if (!validarInstagram(instagram)) { showAlert('Instagram inválido. Informe apenas o usuário, sem @ e sem espaços.'); return; }
+        if (!consent || !consent.checked) { showAlert('Você precisa aceitar os termos LGPD para conectar.'); return; }
+
+        const cpfLimpo = apenasNumeros(cpf);
+        const senha4   = ultimosN(whatsapp, 4);
         setLoading(btn, true);
 
         try {
@@ -290,36 +534,101 @@
                     'X-Auth-Token': HOTSPOT_CONFIG.token
                 },
                 body: JSON.stringify({
-                    nome, cpf, whatsapp: wNums, email,
+                    nome,
+                    cpf: cpfLimpo,
+                    whatsapp: wNums,
+                    email,
+                    instagram: instagram || null,
+                    data_nascimento: dataNascimento,
+                    genero,
+                    consent: true,
+                    texto_consentimento: HOTSPOT_CONFIG.lgpd ? HOTSPOT_CONFIG.lgpd.textoConsentimento : '',
                     mac: '$(mac)',
+                    ip: '$(ip)',
                     senha_hotspot: senha4
                 })
             });
-        } catch (err) {
-            console.error('API Error:', err);
-        }
 
-        // Delay de 15 segundos com contador regressivo para o MikroTik Sync
-        let tempoRestante = 15;
-        const interval = setInterval(() => {
-            showAlert(`Cadastro realizado! Preparando sua conexão em ${tempoRestante} segundos...`, 'info');
-            tempoRestante--;
-            if (tempoRestante < 0) {
-                clearInterval(interval);
-                fazerLoginMikroTik(cpf, senha4);
+            const data = await res.json();
+            if (!res.ok || data.status !== 'success') {
+                setLoading(btn, false);
+                showAlert(data.message || 'Erro ao enviar cadastro. Verifique os dados.');
+                return;
             }
-        }, 1000);
+
+            saveLocalCreds({
+                cpf: cpfLimpo,
+                senha4,
+                cpf_hash: data.cpf_hash,
+                nome,
+                whatsapp: wNums,
+                email,
+                instagram,
+                data_nascimento: dataNascimento,
+                genero
+            });
+
+            document.getElementById('reval-banner').classList.add('hidden');
+
+            if (data.hotspot_user_created) {
+                showAlert('Cadastro confirmado! Conectando...', 'info');
+                fazerLoginMikroTik(cpfLimpo, senha4);
+                return;
+            }
+
+            await aguardarSyncELogar(cpfLimpo, senha4, data.cpf_hash, btn);
+        } catch (err) {
+            setLoading(btn, false);
+            showAlert('Falha de comunicação com o servidor. Toque para tentar novamente.');
+        }
     });
 
-    // Submissão: Retorno
-    document.getElementById('form-retorno').addEventListener('submit', function(e) {
+    // Submissão: Retorno manual
+    document.getElementById('form-retorno').addEventListener('submit', async function(e) {
         e.preventDefault();
         hideAlert();
         const cpf   = document.getElementById('r-cpf').value.trim();
         const senha = document.getElementById('r-senha').value.trim();
+        const btn   = document.getElementById('btn-retorno');
+
         if (!validarCPF(cpf)) { showAlert('CPF inválido.'); return; }
         if (!/^\d{4}$/.test(senha)) { showAlert('A senha deve ter 4 dígitos.'); return; }
-        fazerLoginMikroTik(cpf, senha);
+
+        const cpfLimpo = apenasNumeros(cpf);
+        setLoading(btn, true);
+
+        try {
+            const resCheck = await fetch(HOTSPOT_CONFIG.macCheckUrl, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Auth-Token': HOTSPOT_CONFIG.token
+                },
+                body: JSON.stringify({ cpf: cpfLimpo, mac: '$(mac)' })
+            });
+
+            if (resCheck.ok) {
+                const check = await resCheck.json();
+                if (check.known && check.needs_revalidation) {
+                    setLoading(btn, false);
+                    openRevalidationTab(cpfLimpo);
+                    return;
+                }
+                if (check.known) {
+                    saveLocalCreds({ ...(getLocalCreds() || {}), cpf: cpfLimpo, senha4: senha, cpf_hash: check.cpf_hash });
+                    await registrarVisita({
+                        cpf_hash: check.cpf_hash,
+                        mac: '$(mac)',
+                        ip: '$(ip)',
+                        source: 'return'
+                    });
+                }
+            }
+        } catch (err) {
+            // graceful: prossegue com autenticação direta no MikroTik
+        }
+
+        fazerLoginMikroTik(cpfLimpo, senha);
     });
 
     document.addEventListener('DOMContentLoaded', initUI);

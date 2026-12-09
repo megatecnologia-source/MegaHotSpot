@@ -1,50 +1,41 @@
 <?php
 /**
  * api/v1/sync.php
- * Recebe o lead do portal captivo, salva no banco e sincroniza com o MikroTik.
+ * Recebe o lead do portal captivo, valida consentimento LGPD, criptografa dados sensíveis,
+ * registra consent/audit_log/visit e sincroniza com o MikroTik (Push/Pull).
  */
+require_once __DIR__ . '/../../config/app.php';
+require_once __DIR__ . '/../../config/crypto.php';
+require_once __DIR__ . '/../../config/db.php';
+
 header('Content-Type: application/json');
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
 header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
-
-// CORS básico - Ajustar conforme domínio real em produção
-header('Access-Control-Allow-Origin: *'); 
-header('Access-Control-Allow-Methods: POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, X-Auth-Token');
+apply_cors_headers('POST, OPTIONS', 'Content-Type, X-Auth-Token');
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    http_response_code(204);
     exit;
 }
 
-// Aceita apenas POST
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
     echo json_encode(["status" => "error", "message" => "Method Not Allowed. Only POST is accepted."]);
     exit;
 }
 
-require_once __DIR__ . '/../../config/db.php';
-
-// Captura o JSON do body
 $inputJSON = file_get_contents('php://input');
-$input = json_decode($inputJSON, true);
+$input     = json_decode($inputJSON, true);
 
-if (json_last_error() !== JSON_ERROR_NONE) {
+if (json_last_error() !== JSON_ERROR_NONE || !is_array($input)) {
     http_response_code(400);
     echo json_encode(["status" => "error", "message" => "Invalid JSON payload."]);
     exit;
 }
 
-// Extrai o Token (prioriza Header)
-$token = null;
-if (isset($_SERVER['HTTP_X_AUTH_TOKEN'])) {
-    $token = $_SERVER['HTTP_X_AUTH_TOKEN'];
-} elseif (isset($input['token'])) {
-    $token = $input['token'];
-}
-
-if (empty($token)) {
+$token = trim((string) ($_SERVER['HTTP_X_AUTH_TOKEN'] ?? $input['token'] ?? ''));
+if ($token === '') {
     http_response_code(401);
     echo json_encode(["status" => "error", "message" => "Unauthorized. Token is missing."]);
     exit;
@@ -52,116 +43,238 @@ if (empty($token)) {
 
 try {
     $pdo = DB::getInstance();
+    $ctx = resolve_token_context($pdo, $token);
 
-    // Valida o Token e recupera o Estabelecimento e dados MikroTik
-    $stmt = $pdo->prepare("
-        SELECT id, mikrotik_ip, mikrotik_port, mikrotik_api_user, mikrotik_api_pass, mikrotik_profile 
-        FROM estabelecimentos 
-        WHERE cliente_token = :token LIMIT 1
-    ");
-    $stmt->execute([':token' => $token]);
-    $estabelecimento = $stmt->fetch();
-
-    if (!$estabelecimento) {
+    if (!$ctx) {
         http_response_code(403);
-        echo json_encode(["status" => "error", "message" => "Forbidden. Invalid token."]);
+        echo json_encode(["status" => "error", "message" => "Forbidden. Invalid or inactive token."]);
         exit;
     }
 
-    $estabelecimentoId = $estabelecimento['id'];
+    $estabelecimentoId = (int) $ctx['estabelecimento_id'];
+    $locationId        = $ctx['location_id'] !== null ? (int) $ctx['location_id'] : null;
 
-    // Extrai os campos do Lead e limpa o CPF
-    $nome           = $input['nome'] ?? null;
-    $cpfOriginal    = $input['cpf'] ?? null;
-    $cpf            = preg_replace('/\D/', '', $cpfOriginal); // Garante apenas números para o ID único
-    $whatsapp       = $input['whatsapp'] ?? null;
-    $email          = $input['email'] ?? null;
-    $mac            = $input['mac'] ?? null;
-    $senhaHotspot   = $input['senha_hotspot'] ?? null;
+    // Extração e validação dos campos
+    $nome           = trim((string) ($input['nome'] ?? ''));
+    $cpfOriginal    = (string) ($input['cpf'] ?? '');
+    $cpfLimpo       = normalize_cpf($cpfOriginal);
+    $whatsappDigits = preg_replace('/\D/', '', (string) ($input['whatsapp'] ?? '')) ?? '';
+    $email          = trim((string) ($input['email'] ?? ''));
+    $instagramRaw   = $input['instagram'] ?? null;
+    $dataNascimento = trim((string) ($input['data_nascimento'] ?? ''));
+    $genero         = trim((string) ($input['genero'] ?? ''));
+    $mac            = strtoupper(trim((string) ($input['mac'] ?? '')));
+    $ip             = trim((string) ($input['ip'] ?? get_client_ip()));
+    $senhaHotspot   = trim((string) ($input['senha_hotspot'] ?? ''));
+    $consent        = $input['consent'] ?? false;
 
-    // Validação — obrigatórios
-    if (empty($nome) || empty($cpf) || empty($whatsapp) || empty($senhaHotspot)) {
+    if ($consent !== true && $consent !== 1 && $consent !== '1' && $consent !== 'true') {
         http_response_code(400);
-        echo json_encode(["status" => "error", "message" => "Campos obrigatórios ausentes: nome, cpf, whatsapp, senha_hotspot."]);
+        echo json_encode(["status" => "error", "message" => "Consentimento LGPD obrigatório."]);
         exit;
     }
 
-    // 1. UPSERT Lead no Banco de Dados
+    if ($nome === '' || !is_valid_cpf($cpfLimpo)) {
+        http_response_code(400);
+        echo json_encode(["status" => "error", "message" => "Nome completo e CPF válido são obrigatórios."]);
+        exit;
+    }
+
+    if (strlen($whatsappDigits) < 10 || strlen($whatsappDigits) > 11) {
+        http_response_code(400);
+        echo json_encode(["status" => "error", "message" => "WhatsApp inválido. Informe DDD + número."]);
+        exit;
+    }
+
+    // Regra v1 mantida: senha_hotspot = 4 últimos dígitos do WhatsApp
+    $expectedPass = substr($whatsappDigits, -4);
+    if ($senhaHotspot === '') {
+        $senhaHotspot = $expectedPass;
+    } elseif (!preg_match('/^\d{4}$/', $senhaHotspot) || $senhaHotspot !== $expectedPass) {
+        http_response_code(400);
+        echo json_encode(["status" => "error", "message" => "Senha do hotspot deve corresponder aos 4 últimos dígitos do WhatsApp."]);
+        exit;
+    }
+
+    if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        http_response_code(400);
+        echo json_encode(["status" => "error", "message" => "E-mail inválido."]);
+        exit;
+    }
+    $emailDb = $email !== '' ? $email : null;
+
+    $instagram = parse_instagram($instagramRaw);
+    if ($instagram === false) {
+        http_response_code(400);
+        echo json_encode(["status" => "error", "message" => "Instagram inválido. Informe apenas o usuário sem '@' inicial e sem espaços."]);
+        exit;
+    }
+
+    if (!is_valid_birthdate($dataNascimento, MIN_LEAD_AGE_YEARS)) {
+        http_response_code(400);
+        echo json_encode(["status" => "error", "message" => "Data de nascimento inválida ou idade mínima de " . MIN_LEAD_AGE_YEARS . " anos não atingida."]);
+        exit;
+    }
+
+    if (!is_valid_gender($genero)) {
+        http_response_code(400);
+        echo json_encode(["status" => "error", "message" => "Gênero inválido."]);
+        exit;
+    }
+
+    // Criptografia em repouso e hash de busca
+    $cpfHash        = hash_cpf($cpfLimpo);
+    $cpfLast4       = cpf_last4($cpfLimpo);
+    $cpfMasked      = mask_cpf($cpfLast4);
+    $cpfEncrypted   = encrypt_value($cpfLimpo);
+    $senhaEncrypted = encrypt_value($senhaHotspot);
+    $macDb          = ($mac !== '' && $mac !== '$(MAC)') ? substr($mac, 0, 17) : null;
+    $ipDb           = $ip !== '' ? substr($ip, 0, 45) : null;
+
+    // Verifica se já existe lead para determinar origem da visita (first vs recadastro)
+    $stmtCheck = $pdo->prepare("
+        SELECT id FROM leads WHERE estabelecimento_id = :estab_id AND cpf_hash = :cpf_hash LIMIT 1
+    ");
+    $stmtCheck->execute([':estab_id' => $estabelecimentoId, ':cpf_hash' => $cpfHash]);
+    $existingLead = $stmtCheck->fetch();
+    $visitSource  = $existingLead ? 'recadastro' : 'first';
+
+    $pdo->beginTransaction();
+
     $upsertStmt = $pdo->prepare("
-        INSERT INTO leads 
-            (estabelecimento_id, cpf, nome, whatsapp, email, mac_address)
-        VALUES 
-            (:estabelecimento_id, :cpf, :nome, :whatsapp, :email, :mac_address)
+        INSERT INTO leads (
+            estabelecimento_id, location_id, cpf, cpf_encrypted, cpf_last4, cpf_hash,
+            nome, whatsapp, email, instagram, data_nascimento, genero, mac_address,
+            senha_hotspot, senha_hotspot_encrypted, mikrotik_sync_status, data_atualizacao
+        ) VALUES (
+            :estab_id, :loc_id, :cpf_masked, :cpf_enc, :cpf_last4, :cpf_hash,
+            :nome, :whatsapp, :email, :instagram, :data_nascimento, :genero, :mac,
+            NULL, :senha_enc, 'pending', NOW()
+        )
         ON DUPLICATE KEY UPDATE
-            nome          = VALUES(nome),
-            whatsapp      = VALUES(whatsapp),
-            email         = VALUES(email),
-            mac_address   = VALUES(mac_address)
+            location_id             = COALESCE(VALUES(location_id), location_id),
+            cpf                     = VALUES(cpf),
+            cpf_encrypted           = VALUES(cpf_encrypted),
+            cpf_last4               = VALUES(cpf_last4),
+            nome                    = VALUES(nome),
+            whatsapp                = VALUES(whatsapp),
+            email                   = VALUES(email),
+            instagram               = VALUES(instagram),
+            data_nascimento         = VALUES(data_nascimento),
+            genero                  = VALUES(genero),
+            mac_address             = COALESCE(VALUES(mac_address), mac_address),
+            senha_hotspot           = NULL,
+            senha_hotspot_encrypted = VALUES(senha_hotspot_encrypted),
+            mikrotik_sync_status    = 'pending',
+            data_atualizacao        = NOW()
     ");
 
     $upsertStmt->execute([
-        ':estabelecimento_id' => $estabelecimentoId,
-        ':cpf'               => $cpf,
-        ':nome'              => $nome,
-        ':whatsapp'          => $whatsapp,
-        ':email'             => $email,
-        ':mac_address'       => $mac
+        ':estab_id'        => $estabelecimentoId,
+        ':loc_id'          => $locationId,
+        ':cpf_masked'      => $cpfMasked,
+        ':cpf_enc'         => $cpfEncrypted,
+        ':cpf_last4'       => $cpfLast4,
+        ':cpf_hash'        => $cpfHash,
+        ':nome'            => $nome,
+        ':whatsapp'        => $whatsappDigits,
+        ':email'           => $emailDb,
+        ':instagram'       => $instagram,
+        ':data_nascimento' => $dataNascimento,
+        ':genero'          => $genero,
+        ':mac'             => $macDb,
+        ':senha_enc'       => $senhaEncrypted,
     ]);
 
-    // 2. Gravar senha_hotspot para sincronização posterior (modelo Pull)
-    // O MikroTik consultará /api/v1/pending_users.php para buscar os pendentes.
-    $stmtSenha = $pdo->prepare("
-        UPDATE leads SET senha_hotspot = :senha, mikrotik_sync_status = 'pending'
-        WHERE estabelecimento_id = :estab_id AND cpf = :cpf
+    if ($existingLead) {
+        $leadId = (int) $existingLead['id'];
+    } else {
+        $leadId = (int) $pdo->lastInsertId();
+    }
+
+    $textoConsentimento = trim((string) ($input['texto_consentimento'] ?? $ctx['lgpd_texto_consentimento'] ?? ''));
+    if ($textoConsentimento === '') {
+        $textoConsentimento = 'Autorizo o uso dos meus dados conforme a LGPD — Lei 13.709/2018.';
+    }
+
+    $stmtConsent = $pdo->prepare("
+        INSERT INTO consents (lead_id, estabelecimento_id, location_id, versao_termo, texto_consentimento, ip_address, user_agent)
+        VALUES (:lead_id, :estab_id, :loc_id, :versao, :texto, :ip, :ua)
     ");
-    $stmtSenha->execute([
-        ':senha'    => $senhaHotspot,
+    $stmtConsent->execute([
+        ':lead_id'  => $leadId,
         ':estab_id' => $estabelecimentoId,
-        ':cpf'      => $cpf
+        ':loc_id'   => $locationId,
+        ':versao'   => CONSENT_VERSION,
+        ':texto'    => $textoConsentimento,
+        ':ip'       => get_client_ip(),
+        ':ua'       => get_user_agent(),
     ]);
 
-    // 3. Tentativa imediata de push (funciona se o MikroTik tiver IP público configurado)
+    $stmtVisit = $pdo->prepare("
+        INSERT INTO visits (lead_id, estabelecimento_id, location_id, mac_address, ip_address, source)
+        VALUES (:lead_id, :estab_id, :loc_id, :mac, :ip, :source)
+    ");
+    $stmtVisit->execute([
+        ':lead_id'  => $leadId,
+        ':estab_id' => $estabelecimentoId,
+        ':loc_id'   => $locationId,
+        ':mac'      => $macDb,
+        ':ip'       => $ipDb,
+        ':source'   => $visitSource,
+    ]);
+
+    write_audit_log(
+        $pdo,
+        $estabelecimentoId,
+        'lead',
+        $leadId,
+        $existingLead ? 'lead_recadastro' : 'lead_cadastro',
+        ['location_id' => $locationId, 'versao_termo' => CONSENT_VERSION]
+    );
+
+    $pdo->commit();
+
+    // Tentativa imediata de Push no MikroTik (graceful degradation)
     $hotspotCreated = false;
-    if (!empty($estabelecimento['mikrotik_ip'])) {
+    if (!empty($ctx['mikrotik_ip'])) {
         require_once __DIR__ . '/router.php';
         try {
+            $mkPass = resolve_mikrotik_password($ctx);
             $router = new MikroTikRouter(
-                $estabelecimento['mikrotik_ip'],
-                (int) $estabelecimento['mikrotik_port'],
-                $estabelecimento['mikrotik_api_user'],
-                $estabelecimento['mikrotik_api_pass']
+                $ctx['mikrotik_ip'],
+                (int) $ctx['mikrotik_port'],
+                $ctx['mikrotik_api_user'],
+                $mkPass
             );
-            $cpfLimpo = preg_replace('/\D/', '', $cpf);
-            $result = $router->criarOuAtualizarUsuario($cpfLimpo, $senhaHotspot, $estabelecimento['mikrotik_profile']);
-            
+            $result = $router->criarOuAtualizarUsuario($cpfLimpo, $senhaHotspot, $ctx['mikrotik_profile']);
+
             if ($result['ok']) {
-                // Push direto funcionou: marcar como synced imediatamente
                 $hotspotCreated = true;
                 $stmtSynced = $pdo->prepare("
                     UPDATE leads SET mikrotik_sync_status = 'synced', mikrotik_synced_at = NOW()
-                    WHERE estabelecimento_id = :estab_id AND cpf = :cpf
+                    WHERE id = :id
                 ");
-                $stmtSynced->execute([':estab_id' => $estabelecimentoId, ':cpf' => $cpf]);
+                $stmtSynced->execute([':id' => $leadId]);
             }
-            // Se falhar, o status permanece 'pending' e o Scheduler vai resolver
         } catch (Throwable $routerEx) {
-            // Silenciosamente ignora — lead já está salvo como pending
+            // Silenciosamente mantém 'pending' para o Scheduler Pull
         }
     }
 
-    // 4. Retorna Sucesso (201)
-    // O portal já pode redirecionar para o login direto no MikroTik.
-    // O usuário pode não existir ainda se for CGNAT, mas o Scheduler sync em até 30s.
     http_response_code(201);
     echo json_encode([
         "status"               => "success",
         "hotspot_user_created" => $hotspotCreated,
-        "sync_mode"            => $hotspotCreated ? "push" : "pull_pending"
+        "sync_mode"            => $hotspotCreated ? "push" : "pull_pending",
+        "lead_id"              => $leadId,
+        "cpf_hash"             => $cpfHash,
+        "needs_revalidation"   => false,
     ]);
-
 } catch (Throwable $e) {
+    if (isset($pdo) && $pdo instanceof PDO && $pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
     http_response_code(500);
     echo json_encode(["status" => "error", "message" => "Erro interno no servidor."]);
-    // Log interno do erro (opcional, pode usar o logging do MikroTikRouter se quiser estender)
-    exit;
 }

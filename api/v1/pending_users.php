@@ -1,63 +1,82 @@
 <?php
 /**
  * api/v1/pending_users.php
- * Retorna uma lista de usuários (leads) com status 'pending' para o MikroTik.
+ * Retorna usuários pendentes para sincronização Pull pelo MikroTik.
+ * Descriptografa username (CPF somente números) e password (senha_hotspot) apenas na resposta.
  */
 require_once __DIR__ . '/../../config/security.php';
-// Nota: Aqui não usamos secure_session_start() pois o MikroTik não usa cookies de sessão.
-// A autenticação é via X-Auth-Token.
+require_once __DIR__ . '/../../config/app.php';
+require_once __DIR__ . '/../../config/crypto.php';
+require_once __DIR__ . '/../../config/db.php';
 
 header('Content-Type: application/json');
 
-$token = $_SERVER['HTTP_X_AUTH_TOKEN'] ?? '';
-
-if (empty($token)) {
+$token = trim((string) ($_SERVER['HTTP_X_AUTH_TOKEN'] ?? ''));
+if ($token === '') {
     http_response_code(401);
     echo json_encode(["status" => "error", "message" => "Token ausente."]);
     exit;
 }
 
-require_once __DIR__ . '/../../config/db.php';
-
 try {
     $pdo = DB::getInstance();
+    $ctx = resolve_token_context($pdo, $token);
 
-    // 1. Validar Token e pegar Estabelecimento
-    $stmtEstab = $pdo->prepare("SELECT id, mikrotik_profile FROM estabelecimentos WHERE cliente_token = ? AND ativo = 1");
-    $stmtEstab->execute([$token]);
-    $estab = $stmtEstab->fetch();
-
-    if (!$estab) {
+    if (!$ctx) {
         http_response_code(403);
         echo json_encode(["status" => "error", "message" => "Token inválido ou inativo."]);
         exit;
     }
 
-    // 2. Buscar leads pendentes
-    $stmtLeads = $pdo->prepare("
-        SELECT cpf, senha_hotspot 
-        FROM leads 
-        WHERE estabelecimento_id = ? AND mikrotik_sync_status = 'pending'
-        LIMIT 20
-    ");
-    $stmtLeads->execute([$estab['id']]);
-    $leads = $stmtLeads->fetchAll();
+    $estabId    = (int) $ctx['estabelecimento_id'];
+    $locationId = $ctx['location_id'] !== null ? (int) $ctx['location_id'] : null;
 
+    if ($locationId !== null) {
+        $stmtLeads = $pdo->prepare("
+            SELECT id, cpf, cpf_encrypted, senha_hotspot, senha_hotspot_encrypted
+            FROM leads
+            WHERE estabelecimento_id = ? AND location_id = ? AND mikrotik_sync_status = 'pending'
+            LIMIT 20
+        ");
+        $stmtLeads->execute([$estabId, $locationId]);
+    } else {
+        $stmtLeads = $pdo->prepare("
+            SELECT id, cpf, cpf_encrypted, senha_hotspot, senha_hotspot_encrypted
+            FROM leads
+            WHERE estabelecimento_id = ? AND mikrotik_sync_status = 'pending'
+            LIMIT 20
+        ");
+        $stmtLeads->execute([$estabId]);
+    }
+
+    $leads    = $stmtLeads->fetchAll();
     $usuarios = [];
+
     foreach ($leads as $l) {
+        $cpfDecrypted = !empty($l['cpf_encrypted'])
+            ? decrypt_value($l['cpf_encrypted'])
+            : normalize_cpf((string) ($l['cpf'] ?? ''));
+
+        $passDecrypted = !empty($l['senha_hotspot_encrypted'])
+            ? decrypt_value($l['senha_hotspot_encrypted'])
+            : (string) ($l['senha_hotspot'] ?? '');
+
+        if (empty($cpfDecrypted) || strpos($cpfDecrypted, '*') !== false || empty($passDecrypted)) {
+            continue;
+        }
+
         $usuarios[] = [
-            "username" => preg_replace('/\D/', '', $l['cpf']),
-            "password" => $l['senha_hotspot'],
-            "profile"  => $estab['mikrotik_profile']
+            "username" => normalize_cpf($cpfDecrypted),
+            "password" => $passDecrypted,
+            "profile"  => $ctx['mikrotik_profile'],
         ];
     }
 
     echo json_encode([
-        "status" => "success",
-        "total" => count($usuarios),
-        "usuarios" => $usuarios
+        "status"   => "success",
+        "total"    => count($usuarios),
+        "usuarios" => $usuarios,
     ]);
-
 } catch (Throwable $e) {
     http_response_code(500);
     echo json_encode(["status" => "error", "message" => "Erro interno."]);

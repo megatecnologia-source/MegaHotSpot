@@ -1,9 +1,13 @@
 <?php
 /**
  * api/v1/estabelecimento_create.php
- * Endpoint para criação de estabelecimentos.
+ * Criação de estabelecimentos com criptografia da senha MikroTik e criação automática da location inicial.
  */
 require_once __DIR__ . '/../../config/security.php';
+require_once __DIR__ . '/../../config/app.php';
+require_once __DIR__ . '/../../config/crypto.php';
+require_once __DIR__ . '/../../config/db.php';
+
 secure_session_start();
 header('Content-Type: application/json');
 
@@ -13,68 +17,25 @@ if (!isset($_SESSION['superadmin_id'])) {
     exit;
 }
 
-// Validação CSRF
 validate_csrf_token();
-
-require_once __DIR__ . '/../../config/db.php';
-
-function uuid4(): string {
-    $data = random_bytes(16);
-    $data[6] = chr(ord($data[6]) & 0x0f | 0x40);
-    $data[8] = chr(ord($data[8]) & 0x3f | 0x80);
-    return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($data), 4));
-}
-
-function validarHex(string $cor): string {
-    return preg_match('/^#[0-9A-Fa-f]{6}$/', $cor) ? $cor : '#6C63FF';
-}
 
 $input = $_POST;
 
-// Upload da Logo (se aplicável)
-$logo_url = $input['logo_url'] ?? '';
-if (($input['logo_type'] ?? 'url') === 'file' && isset($_FILES['logo_file']) && $_FILES['logo_file']['error'] === UPLOAD_ERR_OK) {
-    $file = $_FILES['logo_file'];
-    $allowed_types = ['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml'];
-    $max_size = 2 * 1024 * 1024; // 2MB
-
-    $finfo = finfo_open(FILEINFO_MIME_TYPE);
-    $mime = finfo_file($finfo, $file['tmp_name']);
-    finfo_close($finfo);
-
-    if (in_array($mime, $allowed_types) && $file['size'] <= $max_size) {
-        $ext = pathinfo($file['name'], PATHINFO_EXTENSION);
-        if ($mime === 'image/svg+xml') $ext = 'svg';
-        $filename = uuid4() . '.' . $ext;
-        $dest = __DIR__ . '/../../uploads/logos/' . $filename;
-        
-        if (move_uploaded_file($file['tmp_name'], $dest)) {
-            $logo_url = '/uploads/logos/' . $filename;
-        } else {
-            http_response_code(500);
-            echo json_encode(["status" => "error", "message" => "Erro ao salvar arquivo no servidor. Verifique permissões da pasta uploads/logos."]);
-            exit;
-        }
-    } else {
-        http_response_code(400);
-        echo json_encode(["status" => "error", "message" => "Arquivo inválido ou muito grande. Use PNG, JPG ou WEBP até 2MB."]);
-        exit;
-    }
-} elseif (($input['logo_type'] ?? 'url') === 'file' && isset($_FILES['logo_file'])) {
-    http_response_code(400);
-    echo json_encode(["status" => "error", "message" => "Erro no upload do arquivo (Código: " . $_FILES['logo_file']['error'] . ")"]);
+$upload = handle_logo_upload($input, $_FILES);
+if (!$upload['ok']) {
+    http_response_code($upload['status']);
+    echo json_encode(["status" => "error", "message" => $upload['message']]);
     exit;
 }
-$input['logo_url'] = $logo_url;
+$logoUrl = $upload['logo_url'];
 
-// Validação básica
 if (empty($input['nome']) || empty($input['email_login']) || empty($input['password'])) {
     http_response_code(400);
     echo json_encode(["status" => "error", "message" => "Nome, e-mail e senha são obrigatórios."]);
     exit;
 }
 
-if ($input['password'] !== $input['password_confirm']) {
+if ($input['password'] !== ($input['password_confirm'] ?? '')) {
     http_response_code(400);
     echo json_encode(["status" => "error", "message" => "As senhas não conferem."]);
     exit;
@@ -82,8 +43,7 @@ if ($input['password'] !== $input['password_confirm']) {
 
 try {
     $pdo = DB::getInstance();
-    
-    // Verifica e-mail duplicado
+
     $check = $pdo->prepare("SELECT id FROM estabelecimentos WHERE email_login = ?");
     $check->execute([$input['email_login']]);
     if ($check->fetch()) {
@@ -92,49 +52,100 @@ try {
         exit;
     }
 
-    $token = uuid4();
-    $hash  = password_hash($input['password'], PASSWORD_DEFAULT);
+    $token         = uuid4();
+    $locationToken = uuid4();
+    $hash          = password_hash($input['password'], PASSWORD_DEFAULT);
+    $mkPassPlain   = (string) ($input['mikrotik_api_pass'] ?? '');
+    $mkPassEnc     = $mkPassPlain !== '' ? encrypt_value($mkPassPlain) : null;
+    $mkIp          = trim((string) ($input['mikrotik_ip'] ?? ''));
+    $mkPort        = (int) ($input['mikrotik_port'] ?? 443);
+    $mkUser        = trim((string) ($input['mikrotik_api_user'] ?? ''));
+    $mkProfile     = trim((string) ($input['mikrotik_profile'] ?? 'hotspot-guest')) ?: 'hotspot-guest';
+    $locNome       = trim((string) ($input['location_nome'] ?? '')) ?: trim((string) $input['nome']);
+    $locTipo       = validar_location_tipo($input['location_tipo'] ?? 'restaurante');
+    $locEndereco   = trim((string) ($input['location_endereco'] ?? ''));
+
+    $pdo->beginTransaction();
 
     $stmt = $pdo->prepare("
         INSERT INTO estabelecimentos (
             cliente_token, nome, logo_url, email_login, password_hash,
-            mikrotik_ip, mikrotik_port, mikrotik_api_user, mikrotik_api_pass, mikrotik_profile,
+            mikrotik_ip, mikrotik_port, mikrotik_api_user, mikrotik_api_pass, mikrotik_api_pass_encrypted, mikrotik_profile,
             cor_primaria, cor_secundaria, cor_fundo1, cor_fundo2, boas_vindas,
             lgpd_nome_empresa, lgpd_cnpj, lgpd_email_dpo, lgpd_url_politica, lgpd_texto_consentimento
         ) VALUES (
             :token, :nome, :logo_url, :email, :hash,
-            :ip, :port, :api_user, :api_pass, :profile,
+            :ip, :port, :api_user, '', :api_pass_enc, :profile,
             :cor1, :cor2, :fundo1, :fundo2, :boas_vindas,
             :lgpd_nome, :lgpd_cnpj, :lgpd_dpo, :lgpd_url, :lgpd_texto
         )
     ");
 
     $stmt->execute([
-        ':token'      => $token,
-        ':nome'       => $input['nome'],
-        ':logo_url'   => $input['logo_url'] ?? '',
-        ':email'      => $input['email_login'],
-        ':hash'       => $hash,
-        ':ip'         => $input['mikrotik_ip'] ?? '',
-        ':port'       => (int) ($input['mikrotik_port'] ?? 443),
-        ':api_user'   => $input['mikrotik_api_user'] ?? '',
-        ':api_pass'   => $input['mikrotik_api_pass'] ?? '',
-        ':profile'    => $input['mikrotik_profile'] ?? 'hotspot-guest',
-        ':cor1'       => validarHex($input['cor_primaria'] ?? ''),
-        ':cor2'       => validarHex($input['cor_secundaria'] ?? ''),
-        ':fundo1'     => validarHex($input['cor_fundo1'] ?? ''),
-        ':fundo2'     => validarHex($input['cor_fundo2'] ?? ''),
-        ':boas_vindas' => $input['boas_vindas'] ?? '',
-        ':lgpd_nome'  => $input['lgpd_nome_empresa'] ?? '',
-        ':lgpd_cnpj'  => $input['lgpd_cnpj'] ?? '',
-        ':lgpd_dpo'   => $input['lgpd_email_dpo'] ?? '',
-        ':lgpd_url'   => $input['lgpd_url_politica'] ?? '',
-        ':lgpd_texto' => $input['lgpd_texto_consentimento'] ?? ''
+        ':token'        => $token,
+        ':nome'         => trim((string) $input['nome']),
+        ':logo_url'     => $logoUrl,
+        ':email'        => trim((string) $input['email_login']),
+        ':hash'         => $hash,
+        ':ip'           => $mkIp,
+        ':port'         => $mkPort,
+        ':api_user'     => $mkUser,
+        ':api_pass_enc' => $mkPassEnc,
+        ':profile'      => $mkProfile,
+        ':cor1'         => validar_hex($input['cor_primaria'] ?? '', '#6C63FF'),
+        ':cor2'         => validar_hex($input['cor_secundaria'] ?? '', '#4CAF50'),
+        ':fundo1'       => validar_hex($input['cor_fundo1'] ?? '', '#0f0f1a'),
+        ':fundo2'       => validar_hex($input['cor_fundo2'] ?? '', '#1a1a3e'),
+        ':boas_vindas'  => $input['boas_vindas'] ?? '',
+        ':lgpd_nome'    => $input['lgpd_nome_empresa'] ?? '',
+        ':lgpd_cnpj'    => $input['lgpd_cnpj'] ?? '',
+        ':lgpd_dpo'     => $input['lgpd_email_dpo'] ?? '',
+        ':lgpd_url'     => $input['lgpd_url_politica'] ?? '',
+        ':lgpd_texto'   => $input['lgpd_texto_consentimento'] ?? '',
     ]);
 
-    echo json_encode(["status" => "success", "token" => $token, "id" => $pdo->lastInsertId()]);
+    $estabId = (int) $pdo->lastInsertId();
 
+    $stmtLoc = $pdo->prepare("
+        INSERT INTO locations (
+            estabelecimento_id, cliente_token, nome, tipo, endereco,
+            mikrotik_ip, mikrotik_port, mikrotik_api_user, mikrotik_api_pass_encrypted, mikrotik_profile
+        ) VALUES (
+            :estab_id, :token, :nome, :tipo, :endereco,
+            :ip, :port, :api_user, :api_pass_enc, :profile
+        )
+    ");
+    $stmtLoc->execute([
+        ':estab_id'     => $estabId,
+        ':token'        => $locationToken,
+        ':nome'         => $locNome,
+        ':tipo'         => $locTipo,
+        ':endereco'     => $locEndereco !== '' ? $locEndereco : null,
+        ':ip'           => $mkIp,
+        ':port'         => $mkPort,
+        ':api_user'     => $mkUser,
+        ':api_pass_enc' => $mkPassEnc,
+        ':profile'      => $mkProfile,
+    ]);
+    $locationId = (int) $pdo->lastInsertId();
+
+    write_audit_log($pdo, $estabId, 'superadmin', (int) $_SESSION['superadmin_id'], 'estabelecimento_create', [
+        'location_id' => $locationId,
+    ]);
+
+    $pdo->commit();
+
+    echo json_encode([
+        "status"         => "success",
+        "token"          => $locationToken,
+        "estab_token"    => $token,
+        "id"             => $estabId,
+        "location_id"    => $locationId,
+    ]);
 } catch (Throwable $e) {
+    if (isset($pdo) && $pdo instanceof PDO && $pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
     http_response_code(500);
     echo json_encode(["status" => "error", "message" => "Erro ao criar estabelecimento."]);
 }

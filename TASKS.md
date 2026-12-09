@@ -49,29 +49,32 @@
 - [x] **7.7** Atualizar `docs/deploy-mikrotik.md` com Passo 9 (Pull Sync)
 - [x] **7.8** Atualizar `admin/index.php` (card Pendentes + coluna Sync status na tabela)
 
+## Sprint 8 — Segurança, LGPD e Alinhamento ao Modelo [`docs/sprints/SPRINT_8_melhoras na seguranca.md`]
+- [x] **8.1** `config/db.php`: remover credenciais fallback, criar `.env.example`, garantir `.env` no `.gitignore`, atualizar `docs/deploy-hostinger.md`
+- [x] **8.2** Criar `config/crypto.php` (AES-256-GCM + SHA-256 `hash_cpf` + `mask_cpf`, fail-closed sem `APP_ENCRYPTION_KEY`)
+- [x] **8.3** Criptografar CPF (`cpf_encrypted`, `cpf_last4`, `cpf_hash`) e `mikrotik_api_pass_encrypted` + mascaramento no painel/CSV
+- [x] **8.4** Criptografar `senha_hotspot_encrypted` em repouso mantendo regra (4 últimos dígitos do WhatsApp)
+- [x] **8.5** Criar tabelas `consents` e `audit_logs` e gravar consentimento obrigatório (`CONSENT_VERSION = '1.0'`) em `sync.php`
+- [x] **8.6** Restringir CORS em `api/v1/sync.php` (e endpoints do portal) via `ALLOWED_ORIGINS`
+- [x] **8.7** Remover CDN externo de `admin/index.php` e `admin/login.php` (substituir ícones por SVG inline / CSS local)
+- [x] **8.8** Verificar consistência do domínio `megatecnologias.com` (sem `.br`) e centralizar URLs base em `config/app.php`
+- [x] **8.9** Cadastro: adicionar `instagram` (opcional), `data_nascimento` (obrigatória, >= 13 anos) e `genero` em `leads`, `sync.php`, `leads.php`, `export.php`, `admin/index.php` e `hotspot/login.html`
+- [x] **8.10** Criar `locations` (unidades independentes com token próprio e fallback para estabelecimento) + CRUD no Super-Admin + pacote ZIP por location
+- [x] **8.11** Criar `visits` (frequência de retorno), `POST /api/v1/visit.php`, registro em `sync.php`/`alogin.html`/`login.html` e métricas de visitas no painel
+- [x] **8.12** Recadastro / revalidação após 6 meses (`needs_revalidation`) em `sync.php`, `leads.php` e `hotspot/login.html`
+- [x] **8.13** Corrigir corrida de 15s em `hotspot/login.html` com `GET /api/v1/sync_status.php` (polling 3s até 35s)
+- [x] **8.14** Retorno automático por MAC/cookie em `hotspot/login.html` + `POST /api/v1/mac_check.php` (documentando limitação de MAC aleatório)
+- [x] **8.15** Consolidar migrations em `sql/migrations/` (`001` a `012`), atualizar `sql/schema.sql`, criar `sql/migrations/README.md` e marcar legado
+
 ---
 
 ## Já prontos (não tocar)
-- [x] `config/db.php`
 - [x] `api/v1/login.php`
-- [x] `admin/login.php`
 - [x] `admin/auth.php`
 - [x] `admin/logout.php`
 - [x] `tests/mock_mikrotik.sh`
-- [x] `hotspot/alogin.html`
 - [x] `hotspot/status.html`
 - [x] `hotspot/logout.html`
 - [x] `hotspot/error.html`
 - [x] `hotspot/md5.js`
 - [x] `hotspot/img/`
-
----
-
-## Ordem de execução recomendada
-
-```
-Sprint 1 → Sprint 2 → Sprint 3 → Sprint 4 → Sprint 5 → Sprint 6
-```
-
-Sprint 4 pode ser feita em paralelo com Sprint 3 (dependem apenas da Sprint 1).  
-Sprint 6 pode ser feita em qualquer momento após Sprint 2.

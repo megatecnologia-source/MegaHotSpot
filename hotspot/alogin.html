@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="pt-BR">
 
 <head>
     <meta charset="utf-8">
@@ -7,26 +7,51 @@
     <meta http-equiv="refresh" content="2; url=$(link-redirect)">
     <meta http-equiv="pragma" content="no-cache">
     <meta http-equiv="expires" content="-1">
-    <title>Internet hotspot - Redirect</title>
+    <title>Wi-Fi Conectado</title>
     <link rel="stylesheet" href="css/style.css">
     <script>
-        function startClock() {
+        const HOTSPOT_CONFIG = {
+            visitUrl: "https://api.megatecnologias.com/api/v1/visit.php",
+            token: "UUID-DA-LOCATION-OU-ESTABELECIMENTO"
+        };
+
+        async function confirmVisitAndRedirect() {
+            const username = '$(username)';
+            if (HOTSPOT_CONFIG.visitUrl && HOTSPOT_CONFIG.token && username && username !== '$(username)') {
+                try {
+                    await fetch(HOTSPOT_CONFIG.visitUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-Auth-Token': HOTSPOT_CONFIG.token
+                        },
+                        body: JSON.stringify({
+                            cpf: username,
+                            mac: '$(mac)',
+                            ip: '$(ip)',
+                            source: 'return'
+                        }),
+                        keepalive: true
+                    });
+                } catch (e) { /* não bloqueia o redirecionamento */ }
+            }
+
             $(if popup == 'true')
             open('$(link-status)', 'hotspot_status', 'toolbar=0,location=0,directories=0,status=0,menubars=0,resizable=1,width=290,height=200');
-        $(endif)
-        location.href = unescape('$(link-redirect-esc)');
+            $(endif)
+            location.href = unescape('$(link-redirect-esc)');
         }
-
-    </script> 
+    </script>
 </head>
 
-<body onLoad="startClock()">
-    <div class="ie-fixMinHeight">
-        <div class="main">
-            <div class="wrap">
-                <h1>You are logged in</h1>
-                <p class="info">If nothing happens, click <a href="$(link-redirect)">here</a></p>
+<body onLoad="confirmVisitAndRedirect()">
+    <div class="hs-wrapper">
+        <div class="hs-card">
+            <div class="hs-header">
+                <h1 class="hs-nome-estab">Conectado!</h1>
+                <p class="hs-subtitulo">Redirecionando para a internet...</p>
             </div>
+            <p class="hs-link-alt">Se não for redirecionado, <a href="$(link-redirect)">clique aqui</a>.</p>
         </div>
     </div>
 </body>

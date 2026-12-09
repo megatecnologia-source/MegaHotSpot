@@ -1,51 +1,44 @@
 <?php
 /**
  * admin/index.php
- * Painel administrativo do estabelecimento.
+ * Painel administrativo do estabelecimento — sem CDN externo, com métricas de visitas e unidades.
  */
 require_once 'auth.php';
 require_once __DIR__ . '/../config/db.php';
 
 $pdo = DB::getInstance();
-$idEstab = $_SESSION['estabelecimento_id'];
+$idEstab = (int) $_SESSION['estabelecimento_id'];
 
-// 1. Carregar Nome do Estabelecimento e Cores
 $stmtEst = $pdo->prepare("SELECT nome, cor_primaria, cor_secundaria, cor_fundo1, cor_fundo2 FROM estabelecimentos WHERE id = ?");
 $stmtEst->execute([$idEstab]);
 $estab = $stmtEst->fetch(PDO::FETCH_ASSOC);
-$nomeEstab = $estab['nome'];
-$corPrimaria = $estab['cor_primaria'] ?? '#6C63FF';
+
+$nomeEstab     = $estab['nome'] ?? 'Estabelecimento';
+$corPrimaria   = $estab['cor_primaria'] ?? '#6C63FF';
 $corSecundaria = $estab['cor_secundaria'] ?? '#4CAF50';
-$corFundo1 = $estab['cor_fundo1'] ?? '#0a0a0f';
-$corFundo2 = $estab['cor_fundo2'] ?? '#0a0a0f';
+$corFundo1     = $estab['cor_fundo1'] ?? '#0a0a0f';
 
-// 2. Carregar Métricas
+// Métricas iniciais (também atualizadas dinamicamente via leads.php quando filtrar por unidade)
 $stats = [];
-
-// Total
 $stmt = $pdo->prepare("SELECT COUNT(*) FROM leads WHERE estabelecimento_id = ?");
 $stmt->execute([$idEstab]);
-$stats['total'] = $stmt->fetchColumn();
+$stats['total'] = (int) $stmt->fetchColumn();
 
-// Hoje
-$stmt = $pdo->prepare("SELECT COUNT(*) FROM leads WHERE estabelecimento_id = ? AND DATE(data_cadastro) = CURDATE()");
+$stmt = $pdo->prepare("SELECT COUNT(*) FROM visits WHERE estabelecimento_id = ? AND DATE(started_at) = CURDATE()");
 $stmt->execute([$idEstab]);
-$stats['hoje'] = $stmt->fetchColumn();
+$stats['visitas_hoje'] = (int) $stmt->fetchColumn();
 
-// 7 Dias
-$stmt = $pdo->prepare("SELECT COUNT(*) FROM leads WHERE estabelecimento_id = ? AND data_cadastro >= DATE_SUB(NOW(), INTERVAL 7 DAY)");
+$stmt = $pdo->prepare("SELECT COUNT(*) FROM visits WHERE estabelecimento_id = ? AND DATE(started_at) = CURDATE() AND source = 'first'");
 $stmt->execute([$idEstab]);
-$stats['semana'] = $stmt->fetchColumn();
+$stats['novos_hoje'] = (int) $stmt->fetchColumn();
 
-// Mês
-$stmt = $pdo->prepare("SELECT COUNT(*) FROM leads WHERE estabelecimento_id = ? AND MONTH(data_cadastro) = MONTH(NOW()) AND YEAR(data_cadastro) = YEAR(NOW())");
+$stmt = $pdo->prepare("SELECT COUNT(*) FROM visits WHERE estabelecimento_id = ? AND DATE(started_at) = CURDATE() AND source IN ('return', 'recadastro')");
 $stmt->execute([$idEstab]);
-$stats['mes'] = $stmt->fetchColumn();
+$stats['recorrentes_hoje'] = (int) $stmt->fetchColumn();
 
-// Pendentes de sync MikroTik
 $stmt = $pdo->prepare("SELECT COUNT(*) FROM leads WHERE estabelecimento_id = ? AND mikrotik_sync_status = 'pending'");
 $stmt->execute([$idEstab]);
-$stats['pendentes'] = $stmt->fetchColumn();
+$stats['pendentes'] = (int) $stmt->fetchColumn();
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -53,13 +46,11 @@ $stats['pendentes'] = $stmt->fetchColumn();
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Painel Admin — <?= htmlspecialchars($nomeEstab) ?></title>
-    <!-- We keep Bootstrap Icons for convenience as it was already there and fits the "Industrial" icon style well -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css">
     <style>
         :root {
-            --cor-primaria: <?= $corPrimaria ?>;
-            --cor-secundaria: <?= $corSecundaria ?>;
-            --bg-color: <?= $corFundo1 ?>;
+            --cor-primaria: <?= htmlspecialchars($corPrimaria) ?>;
+            --cor-secundaria: <?= htmlspecialchars($corSecundaria) ?>;
+            --bg-color: <?= htmlspecialchars($corFundo1) ?>;
             --fg-color: #e2e8f0;
             --border-color: #27272a;
             --muted-color: #71717a;
@@ -67,7 +58,6 @@ $stats['pendentes'] = $stmt->fetchColumn();
             --font-body: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Monaco, 'Courier New', monospace;
         }
 
-        /* Global Reset & Base */
         *, *::before, *::after {
             box-sizing: border-box;
             margin: 0;
@@ -77,7 +67,7 @@ $stats['pendentes'] = $stmt->fetchColumn();
         body {
             font-family: var(--font-body);
             background-color: var(--bg-color);
-            background-image: 
+            background-image:
                 linear-gradient(var(--border-color) 1px, transparent 1px),
                 linear-gradient(90deg, var(--border-color) 1px, transparent 1px);
             background-size: 20px 20px;
@@ -87,7 +77,14 @@ $stats['pendentes'] = $stmt->fetchColumn();
             flex-direction: column;
         }
 
-        /* Header / Nav */
+        .icon {
+            width: 16px;
+            height: 16px;
+            display: inline-block;
+            vertical-align: middle;
+            flex-shrink: 0;
+        }
+
         .admin-nav {
             border-bottom: 2px solid var(--fg-color);
             background-color: rgba(10, 10, 15, 0.95);
@@ -136,31 +133,29 @@ $stats['pendentes'] = $stmt->fetchColumn();
             color: #fff;
         }
 
-        /* Layout Container */
         .container {
-            max-width: 1200px;
+            max-width: 1280px;
             width: 100%;
             margin: 0 auto;
-            padding: 3rem 2rem;
+            padding: 2.5rem 2rem;
             flex: 1;
         }
 
-        /* Grid for Cards */
         .metrics-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-            gap: 1.5rem;
-            margin-bottom: 3rem;
+            grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+            gap: 1.25rem;
+            margin-bottom: 2.5rem;
         }
 
         .stat-card {
             background-color: rgba(10, 10, 15, 0.95);
             border: 1px solid var(--border-color);
-            padding: 1.5rem;
+            padding: 1.25rem;
             box-shadow: 4px 4px 0px 0px var(--border-color);
             display: flex;
             flex-direction: column;
-            gap: 0.5rem;
+            gap: 0.4rem;
         }
 
         .stat-card.alert-border {
@@ -168,7 +163,7 @@ $stats['pendentes'] = $stmt->fetchColumn();
         }
 
         .stat-title {
-            font-size: 0.75rem;
+            font-size: 0.72rem;
             text-transform: uppercase;
             letter-spacing: 0.05em;
             color: var(--muted-color);
@@ -176,7 +171,7 @@ $stats['pendentes'] = $stmt->fetchColumn();
 
         .stat-value {
             font-family: var(--font-display);
-            font-size: 2rem;
+            font-size: 1.9rem;
             font-weight: 700;
             color: var(--fg-color);
         }
@@ -185,67 +180,82 @@ $stats['pendentes'] = $stmt->fetchColumn();
             color: var(--cor-primaria);
         }
 
-        /* Table Section */
         .table-section {
             background-color: rgba(10, 10, 15, 0.95);
             border: 2px solid var(--fg-color);
-            padding: 2rem;
+            padding: 1.75rem;
             box-shadow: 8px 8px 0px 0px var(--border-color);
         }
 
         .section-header {
             display: flex;
+            flex-wrap: wrap;
             justify-content: space-between;
             align-items: center;
-            margin-bottom: 2rem;
+            gap: 1rem;
+            margin-bottom: 1.5rem;
             border-bottom: 1px solid var(--border-color);
             padding-bottom: 1rem;
         }
 
         .section-title {
             font-family: var(--font-display);
-            font-size: 1.5rem;
+            font-size: 1.4rem;
             text-transform: uppercase;
             letter-spacing: 0.05em;
         }
 
-        /* Search Box */
+        .controls-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.75rem;
+            align-items: center;
+        }
+
         .search-box {
             position: relative;
-            max-width: 300px;
-            width: 100%;
+            min-width: 260px;
         }
 
         .search-box input {
             width: 100%;
-            padding: 0.5rem 0.5rem 0.5rem 2rem;
+            padding: 0.5rem 0.6rem 0.5rem 2.1rem;
             background: #12121a;
             border: 1px solid var(--border-color);
             color: var(--fg-color);
             font-family: var(--font-body);
-            font-size: 0.85rem;
+            font-size: 0.82rem;
             outline: none;
         }
 
-        .search-box i {
+        .search-box svg {
             position: absolute;
-            left: 0.5rem;
+            left: 0.6rem;
             top: 50%;
             transform: translateY(-50%);
             color: var(--muted-color);
         }
 
-        /* Buttons */
+        .filter-select {
+            padding: 0.5rem 0.75rem;
+            background: #12121a;
+            border: 1px solid var(--border-color);
+            color: var(--fg-color);
+            font-family: var(--font-body);
+            font-size: 0.82rem;
+            outline: none;
+        }
+
         .btn {
             display: inline-flex;
             align-items: center;
-            gap: 0.5rem;
-            padding: 0.5rem 1rem;
+            gap: 0.45rem;
+            padding: 0.5rem 0.95rem;
             border: 1px solid var(--fg-color);
             background: transparent;
             color: var(--fg-color);
             font-family: var(--font-display);
-            font-size: 0.85rem;
+            font-size: 0.8rem;
             text-transform: uppercase;
             text-decoration: none;
             cursor: pointer;
@@ -258,7 +268,6 @@ $stats['pendentes'] = $stmt->fetchColumn();
             color: #fff;
         }
 
-        /* Table */
         .table-responsive {
             overflow-x: auto;
         }
@@ -267,12 +276,13 @@ $stats['pendentes'] = $stmt->fetchColumn();
             width: 100%;
             border-collapse: collapse;
             text-align: left;
-            font-size: 0.85rem;
+            font-size: 0.82rem;
         }
 
         th, td {
-            padding: 1rem;
+            padding: 0.85rem 0.75rem;
             border-bottom: 1px solid var(--border-color);
+            vertical-align: top;
         }
 
         th {
@@ -281,17 +291,17 @@ $stats['pendentes'] = $stmt->fetchColumn();
             letter-spacing: 0.05em;
             color: var(--muted-color);
             font-weight: 600;
+            font-size: 0.75rem;
         }
 
         tr:hover td {
             background-color: rgba(255, 255, 255, 0.02);
         }
 
-        /* Badges */
         .badge {
             display: inline-block;
-            padding: 0.2rem 0.5rem;
-            font-size: 0.7rem;
+            padding: 0.2rem 0.45rem;
+            font-size: 0.68rem;
             font-family: var(--font-display);
             text-transform: uppercase;
             font-weight: 700;
@@ -299,14 +309,14 @@ $stats['pendentes'] = $stmt->fetchColumn();
 
         .bg-success { border: 1px solid var(--cor-secundaria); color: var(--cor-secundaria); }
         .bg-warning { border: 1px solid #eab308; color: #eab308; }
-        .bg-danger { border: 1px solid #ef4444; color: #ef4444; }
+        .bg-danger  { border: 1px solid #ef4444; color: #ef4444; }
+        .bg-neutral { border: 1px solid var(--border-color); color: var(--muted-color); }
 
-        /* Pagination */
         .pagination-container {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            margin-top: 2rem;
+            margin-top: 1.5rem;
             font-size: 0.8rem;
             color: var(--muted-color);
         }
@@ -317,7 +327,7 @@ $stats['pendentes'] = $stmt->fetchColumn();
         }
 
         .page-link {
-            padding: 0.3rem 0.8rem;
+            padding: 0.35rem 0.8rem;
             border: 1px solid var(--border-color);
             background: transparent;
             color: var(--fg-color);
@@ -335,60 +345,77 @@ $stats['pendentes'] = $stmt->fetchColumn();
             cursor: not-allowed;
         }
 
-        /* Utilities */
         .fw-bold { font-weight: 700; }
         .text-muted { color: var(--muted-color); }
-        .small { font-size: 0.8rem; }
+        .small { font-size: 0.76rem; }
     </style>
 </head>
 <body>
 
     <nav class="admin-nav">
-        <a class="brand" href="#"><i class="bi bi-wifi"></i> MEGA HOTSPOT</a>
+        <a class="brand" href="#">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+                <path d="M1.42 9a16 16 0 0 1 21.16 0"></path>
+                <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+                <circle cx="12" cy="20" r="1"></circle>
+            </svg>
+            MEGA HOTSPOT
+        </a>
         <div class="user-info">
-            <span class="d-none d-md-block opacity-75"><?= htmlspecialchars($nomeEstab) ?></span>
+            <span><?= htmlspecialchars($nomeEstab) ?></span>
             <a href="logout.php" class="logout-btn">Sair</a>
         </div>
     </nav>
 
     <div class="container">
-        
-        <!-- Métricas -->
         <div class="metrics-grid">
+            <div class="stat-card alert-border">
+                <div class="stat-title">Visitas Hoje</div>
+                <div class="stat-value accent" id="m-visitas-hoje"><?= $stats['visitas_hoje'] ?></div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-title">Novos Hoje</div>
+                <div class="stat-value" id="m-novos-hoje"><?= $stats['novos_hoje'] ?></div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-title">Recorrentes Hoje</div>
+                <div class="stat-value" id="m-recorrentes-hoje"><?= $stats['recorrentes_hoje'] ?></div>
+            </div>
             <div class="stat-card">
                 <div class="stat-title">Total de Leads</div>
-                <div class="stat-value"><?= number_format($stats['total'], 0, ',', '.') ?></div>
+                <div class="stat-value" id="m-total-leads"><?= number_format($stats['total'], 0, ',', '.') ?></div>
             </div>
-            <div class="stat-card alert-border">
-                <div class="stat-title">Capturados Hoje</div>
-                <div class="stat-value accent"><?= $stats['hoje'] ?></div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-title">Últimos 7 dias</div>
-                <div class="stat-value"><?= $stats['semana'] ?></div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-title">Neste Mês</div>
-                <div class="stat-value"><?= $stats['mes'] ?></div>
-            </div>
-            <div class="stat-card <?= $stats['pendentes'] > 0 ? 'alert-border' : '' ?>">
+            <div class="stat-card <?= $stats['pendentes'] > 0 ? 'alert-border' : '' ?>" id="card-pendentes">
                 <div class="stat-title">Pendentes de Sync</div>
-                <div class="stat-value <?= $stats['pendentes'] > 0 ? 'accent' : '' ?>"><?= $stats['pendentes'] ?></div>
-                <div class="stat-title" style="font-size: 0.65rem; margin-top: auto;"><?= $stats['pendentes'] > 0 ? 'aguardando MikroTik' : 'tudo sincronizado' ?></div>
+                <div class="stat-value <?= $stats['pendentes'] > 0 ? 'accent' : '' ?>" id="m-pendentes"><?= $stats['pendentes'] ?></div>
+                <div class="stat-title" style="font-size: 0.65rem; margin-top: auto;" id="m-pendentes-sub">
+                    <?= $stats['pendentes'] > 0 ? 'aguardando MikroTik' : 'tudo sincronizado' ?>
+                </div>
             </div>
         </div>
 
-        <!-- Tabela Principal -->
         <div class="table-section">
             <div class="section-header">
-                <h2 class="section-title">Leads</h2>
-                <div style="display: flex; gap: 1rem; align-items: center;">
+                <h2 class="section-title">Leads & Visitas</h2>
+                <div class="controls-bar">
+                    <select id="filtro-location" class="filter-select">
+                        <option value="">Todas as unidades</option>
+                    </select>
                     <div class="search-box">
-                        <i class="bi bi-search"></i>
-                        <input type="text" id="input-busca" placeholder="Buscar por nome, CPF ou WhatsApp...">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                        </svg>
+                        <input type="text" id="input-busca" placeholder="Nome, CPF, WhatsApp ou Instagram...">
                     </div>
-                    <a href="../api/v1/export.php" class="btn">
-                        <i class="bi bi-download"></i> Exportar CSV
+                    <a href="../api/v1/export.php" id="btn-export" class="btn">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                            <polyline points="7 10 12 15 17 10"></polyline>
+                            <line x1="12" y1="15" x2="12" y2="3"></line>
+                        </svg>
+                        Exportar CSV
                     </a>
                 </div>
             </div>
@@ -397,22 +424,22 @@ $stats['pendentes'] = $stmt->fetchColumn();
                 <table id="tabela-leads">
                     <thead>
                         <tr>
-                            <th>Nome</th>
+                            <th>Nome / Perfil</th>
                             <th>CPF</th>
                             <th>WhatsApp</th>
-                            <th>E-mail</th>
-                            <th>Data Cadastro</th>
+                            <th>Instagram</th>
+                            <th>Unidade</th>
+                            <th>Visitas</th>
                             <th>Sync</th>
                             <th style="text-align: right;">Ação</th>
                         </tr>
                     </thead>
                     <tbody id="lista-leads">
-                        <tr><td colspan="7" style="text-align: center; padding: 3rem;"><div class="spinner-border text-primary"></div></td></tr>
+                        <tr><td colspan="8" style="text-align: center; padding: 3rem;" class="text-muted">Carregando...</td></tr>
                     </tbody>
                 </table>
             </div>
 
-            <!-- Paginação -->
             <div class="pagination-container">
                 <div id="info-paginacao">Mostrando 0 de 0 leads</div>
                 <div class="pagination-btns">
@@ -426,37 +453,83 @@ $stats['pendentes'] = $stmt->fetchColumn();
     <script>
     let paginaAtual = 1;
     let buscaTimer = null;
+    let locationsCarregadas = false;
 
     async function carregarLeads() {
-        const busca = document.getElementById('input-busca').value.trim();
-        const lista = document.getElementById('lista-leads');
-        const info  = document.getElementById('info-paginacao');
-        
+        const busca      = document.getElementById('input-busca').value.trim();
+        const locationId = document.getElementById('filtro-location').value;
+        const lista      = document.getElementById('lista-leads');
+        const info       = document.getElementById('info-paginacao');
+        const exportBtn  = document.getElementById('btn-export');
+
+        exportBtn.href = locationId
+            ? `../api/v1/export.php?location_id=${encodeURIComponent(locationId)}`
+            : '../api/v1/export.php';
+
         try {
-            const res = await fetch(`../api/v1/leads.php?page=${paginaAtual}&per_page=15&busca=${encodeURIComponent(busca)}`);
+            const url = `../api/v1/leads.php?page=${paginaAtual}&per_page=15&busca=${encodeURIComponent(busca)}&location_id=${encodeURIComponent(locationId)}`;
+            const res = await fetch(url);
             const data = await res.json();
-            
-            if (data.leads.length === 0) {
-                lista.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 3rem;" class="text-muted">Nenhum registro encontrado.</td></tr>';
+
+            if (!locationsCarregadas && Array.isArray(data.locations)) {
+                const select = document.getElementById('filtro-location');
+                data.locations.forEach(loc => {
+                    const opt = document.createElement('option');
+                    opt.value = loc.id;
+                    opt.textContent = `${loc.nome} (${loc.tipo})`;
+                    select.appendChild(opt);
+                });
+                locationsCarregadas = true;
+            }
+
+            if (data.metricas) {
+                document.getElementById('m-visitas-hoje').textContent = data.metricas.visitas_hoje;
+                document.getElementById('m-novos-hoje').textContent = data.metricas.novos_hoje;
+                document.getElementById('m-recorrentes-hoje').textContent = data.metricas.recorrentes_hoje;
+                document.getElementById('m-total-leads').textContent = Number(data.total || 0).toLocaleString('pt-BR');
+                document.getElementById('m-pendentes').textContent = data.metricas.pendentes;
+                document.getElementById('m-pendentes-sub').textContent = data.metricas.pendentes > 0 ? 'aguardando MikroTik' : 'tudo sincronizado';
+            }
+
+            if (!data.leads || data.leads.length === 0) {
+                lista.innerHTML = '<tr><td colspan="8" style="text-align: center; padding: 3rem;" class="text-muted">Nenhum registro encontrado.</td></tr>';
                 info.textContent = 'Mostrando 0 de 0 leads';
+                document.getElementById('btn-prev').disabled = true;
+                document.getElementById('btn-next').disabled = true;
                 return;
             }
 
-            lista.innerHTML = data.leads.map(lead => `
-                <tr>
-                    <td class="fw-bold">${escapeHTML(lead.nome)}</td>
-                    <td class="text-muted small">${lead.cpf}</td>
-                    <td>${lead.whatsapp}</td>
-                    <td class="small">${lead.email || '-'}</td>
-                    <td class="small text-muted">${formatarData(lead.data_cadastro)}</td>
-                    <td>${getSyncBadge(lead.mikrotik_sync_status)}</td>
-                    <td style="text-align: right;">
-                        <a href="https://wa.me/${lead.whatsapp.replace(/\D/g, '')}" target="_blank" class="btn" style="font-size: 0.75rem; padding: 0.3rem 0.6rem;">
-                            <i class="bi bi-whatsapp"></i> <span class="d-none d-sm-inline">WhatsApp</span>
-                        </a>
-                    </td>
-                </tr>
-            `).join('');
+            lista.innerHTML = data.leads.map(lead => {
+                const igText = lead.instagram ? '@' + escapeHTML(lead.instagram) : '-';
+                const perfilMeta = [
+                    lead.genero ? escapeHTML(lead.genero) : null,
+                    lead.data_nascimento ? formatarDataCurta(lead.data_nascimento) : null
+                ].filter(Boolean).join(' • ');
+                const visitasInfo = `
+                    <div><strong>${lead.total_visitas}x</strong> <span class="text-muted small">(30d: ${lead.visitas_30d} / 60d: ${lead.visitas_60d})</span></div>
+                    <div class="small text-muted">${lead.ultima_visita ? 'Última: ' + formatarData(lead.ultima_visita) : 'Cadastro: ' + formatarData(lead.data_cadastro)}</div>
+                `;
+                return `
+                    <tr>
+                        <td>
+                            <div class="fw-bold">${escapeHTML(lead.nome)}</div>
+                            ${perfilMeta ? `<div class="small text-muted">${perfilMeta}</div>` : ''}
+                            ${lead.email ? `<div class="small text-muted">${escapeHTML(lead.email)}</div>` : ''}
+                        </td>
+                        <td class="text-muted small">${escapeHTML(lead.cpf)}</td>
+                        <td>${escapeHTML(lead.whatsapp)}</td>
+                        <td class="small">${igText}</td>
+                        <td class="small"><span class="badge bg-neutral">${escapeHTML(lead.location_nome || 'Padrão')}</span></td>
+                        <td>${visitasInfo}</td>
+                        <td>${getSyncBadge(lead.mikrotik_sync_status)}</td>
+                        <td style="text-align: right;">
+                            <a href="https://wa.me/${String(lead.whatsapp).replace(/\D/g, '')}" target="_blank" class="btn" style="font-size: 0.72rem; padding: 0.3rem 0.6rem;">
+                                WhatsApp
+                            </a>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
 
             const inicio = ((data.pagina - 1) * data.por_pagina) + 1;
             const fim    = Math.min(data.pagina * data.por_pagina, data.total);
@@ -464,33 +537,44 @@ $stats['pendentes'] = $stmt->fetchColumn();
 
             document.getElementById('btn-prev').disabled = (paginaAtual <= 1);
             document.getElementById('btn-next').disabled = (fim >= data.total);
-
         } catch (err) {
-            lista.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 3rem;" class="text-danger">Erro ao carregar dados.</td></tr>';
+            lista.innerHTML = '<tr><td colspan="8" style="text-align: center; padding: 3rem;" class="text-muted">Erro ao carregar dados.</td></tr>';
         }
     }
 
     function formatarData(str) {
-        const d = new Date(str);
-        return d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', {hour: '2-digit', minute:'2-digit'});
+        if (!str) return '-';
+        const d = new Date(str.replace(' ', 'T'));
+        return d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function formatarDataCurta(str) {
+        if (!str) return '';
+        const parts = str.split('-');
+        return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : str;
     }
 
     function getSyncBadge(status) {
-        if (status === 'synced')  return '<span class="badge bg-success">✓ Sync</span>';
-        if (status === 'pending') return '<span class="badge bg-warning">⏳ Pendente</span>';
-        return '<span class="badge bg-danger">✗ Erro</span>';
+        if (status === 'synced') return '<span class="badge bg-success">Sync</span>';
+        if (status === 'pending') return '<span class="badge bg-warning">Pendente</span>';
+        return '<span class="badge bg-danger">Erro</span>';
     }
 
     function escapeHTML(str) {
         const p = document.createElement('p');
-        p.textContent = str;
+        p.textContent = str ?? '';
         return p.innerHTML;
     }
 
     document.getElementById('input-busca').addEventListener('input', () => {
         clearTimeout(buscaTimer);
         paginaAtual = 1;
-        buscaTimer = setTimeout(carregarLeads, 400);
+        buscaTimer = setTimeout(carregarLeads, 350);
+    });
+
+    document.getElementById('filtro-location').addEventListener('change', () => {
+        paginaAtual = 1;
+        carregarLeads();
     });
 
     document.getElementById('btn-prev').addEventListener('click', () => {

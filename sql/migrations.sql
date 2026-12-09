@@ -1,3 +1,8 @@
+-- [LEGADO — NÃO EXECUTAR EM NOVAS INSTALAÇÕES]
+-- Este arquivo pertencia ao rascunho inicial da v1 antes da Sprint 8.
+-- Utilize sql/schema.sql (banco novo) ou sql/migrations/001_*.sql..012_*.sql (consolidado).
+-- Mantido apenas para referência histórica.
+
 CREATE TABLE `estabelecimentos` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
     `cliente_token` CHAR(36) NOT NULL UNIQUE COMMENT 'UUID v4',
