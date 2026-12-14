@@ -4,6 +4,8 @@
  * Constantes centrais de domínio, CORS, contexto multi-tenant e helpers de auditoria.
  */
 
+require_once __DIR__ . '/env.php';
+
 const API_BASE_URL       = 'https://api.megatecnologias.com';
 const PAINEL_BASE_URL    = 'https://painel.megatecnologias.com';
 const CONSENT_VERSION    = '1.0';

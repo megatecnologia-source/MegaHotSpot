@@ -4,6 +4,8 @@
  * Conexão PDO singleton usando exclusivamente variáveis de ambiente.
  */
 
+require_once __DIR__ . '/env.php';
+
 class DB
 {
     private static ?PDO $instance = null;

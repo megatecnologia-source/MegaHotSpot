@@ -66,6 +66,28 @@
 - [x] **8.14** Retorno automático por MAC/cookie em `hotspot/login.html` + `POST /api/v1/mac_check.php` (documentando limitação de MAC aleatório)
 - [x] **8.15** Consolidar migrations em `sql/migrations/` (`001` a `012`), atualizar `sql/schema.sql`, criar `sql/migrations/README.md` e marcar legado
 
+## Sprint 9 — Primeiro deploy na Hostinger [`docs/sprints/SPRINT_9_plano-primeiro-deploy-hostinger.md`]
+
+> Concluído no repositório: 9.1 a 9.4. As tarefas 9.5 a 9.12 são executadas no hPanel/servidor
+> pelo Emanuel, seguindo `docs/deploy-hostinger.md` e o `docs/sprints/SPRINT_9_relatorio.md`.
+
+- [x] **9.1** Merge da Sprint 8 para a `main` (fast-forward `02174df`) com a verificação da §7 aprovada antes do merge
+- [x] **9.2** Criar branch `sprint-9-primeiro-deploy` a partir da `main` (sem commit direto na `main`)
+- [x] **9.3** `.gitignore` (segredos, logs, backups, uploads), `.htaccess` raiz (HTTPS, sem listagem, bloqueio de `config/ sql/ logs/ scripts/ tests/ docs/ hotspot/` e de `.env/.md/.sql/.sh/.zip/.log`) e `Require all denied` em `config/`, `sql/`, `logs/`, `scripts/`, `tests/` e `uploads/logos/`
+- [x] **9.4** `.env.example` alinhado (`APP_ENV=production`, `ALLOWED_ORIGINS`) e método de variáveis definido e documentado: `~/.megahotspot.env` fora do `public_html/` carregado por `config/env.php`
+- [ ] **9.5** hPanel: PHP 8.2 + extensões (`pdo_mysql`, `curl`, `json`, `mbstring`, `zip`, `openssl`), `display_errors = Off`, domínio principal e SSL Let's Encrypt + HTTPS forçado
+- [ ] **9.6** hPanel: subdomínios `api.megatecnologias.com` e `painel.megatecnologias.com` apontando para a mesma `public_html/` (registrar se o hPanel não permitir)
+- [ ] **9.7** hPanel: banco MySQL novo (`u<id>_MegaHotSpot` / `u<id>_dbadmin`) e `~/.megahotspot.env` com os valores reais (fora do repositório)
+- [ ] **9.8** hPanel: Git na `main` + Auto Deployment + webhook do GitHub (`application/json`, `Just the push event`, último delivery 200)
+- [ ] **9.9** Primeiro pull manual, conferir estrutura e permissões (`755`/`644`), e confirmar 403 em `config/`, `sql/`, `logs/`, `scripts/`, `tests/` e `hotspot/`
+- [ ] **9.10** Importar `sql/schema.sql` no banco novo e conferir tabelas/colunas da Sprint 8 (`locations`, `visits`, `consents`, `audit_logs`, `cpf_encrypted`, `senha_hotspot_encrypted`, `mikrotik_api_pass_encrypted`)
+- [ ] **9.11** Seed do superadmin com hash gerado fora do repositório e troca da senha após o primeiro login
+- [ ] **9.12** Smoke tests em produção (9 itens da §9.12 do plano) e limpeza dos dados de teste
+
+### Extras da Sprint 9 (fora da numeração do plano)
+- [x] Remover `admin/backup_orig/`, `superadmin/backup_orig/` e `hotspot/backup_orig/` (cópias antigas com CDN externo que seriam servidas em produção)
+- [x] `scripts/verificar_pre_deploy.sh` — verificação automatizada da §7 (PHP lint, domínio sem `.br`, CORS, CDN, segredos, `.htaccess`, env) para rodar antes de cada merge
+
 ---
 
 ## Já prontos (não tocar)

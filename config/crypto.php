@@ -4,6 +4,8 @@
  * Helper de criptografia em repouso (AES-256-GCM) e hash/mascaramento de CPF.
  */
 
+require_once __DIR__ . '/env.php';
+
 const CRYPTO_CIPHER = 'aes-256-gcm';
 const CRYPTO_IV_LENGTH = 12;
 const CRYPTO_TAG_LENGTH = 16;

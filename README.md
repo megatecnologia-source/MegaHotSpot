@@ -57,8 +57,10 @@ O MegaHotSpot transforma a rede Wi-Fi de estabelecimentos comerciais em uma ferr
     *Ou manualmente:* Crie o banco `mega_hotspot` e importe `sql/schema.sql`.
 
 3.  **Variáveis de Ambiente:**
-    O sistema utiliza `getenv()` no `config/db.php`. Certifique-se de configurar:
-    *   `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS`
+    O sistema lê tudo via `getenv()` (`config/db.php`, `config/crypto.php`, `config/app.php`).
+    Localmente exporte as variáveis no shell ou crie `.megahotspot.env` **fora** do repositório
+    (padrão: `../.megahotspot.env`, um nível acima da raiz do projeto), com base em `.env.example`.
+    Em produção, o arquivo fica em `/home/u<id>/.megahotspot.env` — ver `docs/deploy-hostinger.md`.
 
 4.  **Permissões:**
     Garanta que a pasta `logs/` tenha permissão de escrita para o servidor web.

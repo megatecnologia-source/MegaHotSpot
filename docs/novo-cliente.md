@@ -2,6 +2,11 @@
 
 Siga este processo operacional para ativar um novo estabelecimento na plataforma.
 
+> **Nota Sprint 9 (primeiro deploy):** este fluxo continua válido depois do deploy em
+> `https://painel.megatecnologias.com` e `https://api.megatecnologias.com`. Ele só pode ser
+> executado depois que o superadmin inicial existir (`sql/seed.sql` + `scripts/setup_db.sh`),
+> conforme `docs/deploy-hostinger.md`.
+
 ## 1. Coleta de Informações
 Solicite ao cliente:
 - Nome comercial e Razão Social (LGPD).

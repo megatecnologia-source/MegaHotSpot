@@ -2,6 +2,12 @@
 
 Siga este guia para configurar o roteador de cada nova unidade (`location`). Todos os comandos podem ser executados via **Terminal** no WinBox.
 
+> **Nota Sprint 9 (primeiro deploy):** nada muda na configuração do MikroTik por causa do
+> primeiro deploy. O único endereço usado é `api.megatecnologias.com` (sem `.br`), já presente
+> no Walled Garden (Passo 2) e embutido no `login.html` do pacote gerado pelo painel.
+> O que precisa estar pronto é o servidor: `https://api.megatecnologias.com/api/v1/sync.php`
+> respondendo com HTTPS válido e CORS configurado (`ALLOWED_ORIGINS`).
+
 ---
 
 ## Passo 1 — Upload dos Arquivos

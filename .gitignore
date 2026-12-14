@@ -1,7 +1,30 @@
-logs/
+# --- Segredos e ambiente (NUNCA commitar) ---
 .env
+*.env
+.env.local
+.megahotspot.env
+megahotspot_env.php
+
+# --- Logs (a pasta é versionada, os arquivos não) ---
+logs/*
+!logs/.htaccess
+!logs/.gitkeep
+*.log
+
+# --- Backups e artefatos de build ---
+*.sql.bak
+*.bak
+*.zip
+*.tar.gz
+
+# --- Uploads (apenas .gitkeep e o .htaccess de proteção são versionados) ---
+uploads/logos/*
+!uploads/logos/.gitkeep
+!uploads/logos/.htaccess
+
+# --- Sistema / dependências ---
 .DS_Store
+Thumbs.db
 vendor/
 node_modules/
 __pycache__/
-*.log

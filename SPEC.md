@@ -1,7 +1,7 @@
 # SPEC — Mega Hotspot SaaS
 **Metodologia:** Specification-Driven Development (SDD)  
-**Versão:** 1.1 — Sprint 8 (Segurança, LGPD e Alinhamento ao Modelo)  
-**Data:** 2026-12-08  
+**Versão:** 1.2 — Sprint 9 (Primeiro deploy na Hostinger)  
+**Data:** 2026-12-14  
 
 ---
 
@@ -33,6 +33,8 @@ Estabelecimentos comerciais (restaurantes, lojas, academias, clínicas) têm cli
 | Router | MikroTik RouterOS 7.22.3 |
 | Frontend | HTML + Vanilla CSS + Vanilla JS (sem frameworks, sem CDN externo) |
 | Criptografia em repouso | OpenSSL AES-256-GCM (chave em `APP_ENCRYPTION_KEY`) + SHA-256 para lookup de CPF |
+| Deploy | Git + webhook do GitHub → `public_html/` na Hostinger (branch `main`) |
+| Variáveis de ambiente | `getenv()` + arquivo `~/.megahotspot.env` fora do `public_html/` (Sprint 9) |
 
 ---
 
@@ -481,3 +483,87 @@ const HOTSPOT_CONFIG = {
 9. **Graceful degradation na API do MikroTik**: falha de conectividade não bloqueia o lead; o pull (30s) + polling (3s até 35s) conclui a liberação
 10. **LGPD e auditoria**: consentimento obrigatório validado no frontend e backend, com registro em `consents` e `audit_logs`
 11. **Cores**: sempre validar formato HEX (`#RRGGBB`) antes de salvar no banco
+12. **Deploy**: produção segue exclusivamente a branch `main`; push em branch de trabalho nunca publica
+13. **Segredos**: nenhuma senha, chave ou credencial em código, docs, seeds, logs ou `.htaccess` versionado
+14. **Proteção de pastas**: `config/`, `sql/`, `logs/`, `scripts/`, `tests/`, `docs/` e `hotspot/` retornam 403 na web
+
+---
+
+## 9. Deploy, Ambientes e Atualizações (Sprint 9)
+
+### 9.1 Ambientes e domínios
+
+| Ambiente | Domínio | Raiz | Branch |
+|---|---|---|---|
+| Produção (Hostinger Business, LAMP) | `https://megatecnologias.com` | `public_html/` | `main` |
+| API | `https://api.megatecnologias.com/api/v1/` | mesma `public_html/` | `main` |
+| Painel | `https://painel.megatecnologias.com/{admin,superadmin}/` | mesma `public_html/` | `main` |
+| Desenvolvimento local | `http://localhost` | raiz do repositório | branch de trabalho |
+
+- `api` e `painel` são subdomínios da **mesma raiz** `public_html/`; não existe pasta separada por
+  subdomínio.
+- O domínio oficial é `megatecnologias.com` (sem `.br`) em todo o código, docs e pacotes do portal.
+
+### 9.2 Estrutura publicada em `public_html/`
+
+```
+public_html/
+├── .htaccess              # HTTPS, sem listagem, bloqueio de pastas/arquivos sensíveis
+├── admin/                 # painel do estabelecimento
+├── api/v1/                # endpoints JSON
+├── config/                # db.php, crypto.php, security.php, app.php, env.php (403 na web)
+├── logs/                  # logs de aplicação (403 na web, escrita pelo servidor)
+├── scripts/               # setup_db.sh, build_release.sh, migrate_encrypt_existing.php (403)
+├── sql/                   # schema.sql, seed.sql, migrations/ (403)
+├── superadmin/            # painel mestre
+├── tests/                 # mocks e testes (403)
+├── uploads/logos/         # logos enviadas pelos painéis (sem execução de scripts)
+└── hotspot/               # template do ZIP do MikroTik (403 na web; lido pelo PHP)
+```
+
+- `hotspot/` **precisa** estar no servidor porque `api/v1/gerar_pacote.php` monta o ZIP a partir
+  dele, mas **não** é servido pela web (o `.htaccess` da raiz responde 403).
+- Uploads em `uploads/logos/` nunca executam PHP/scripts (`.htaccess` local + MIME validado).
+
+### 9.3 Variáveis de ambiente
+
+Chaves obrigatórias (ver `.env.example`): `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS`,
+`APP_ENCRYPTION_KEY`, `APP_ENV`, `ALLOWED_ORIGINS`.
+
+- Produção: arquivo `/home/u<id>/.megahotspot.env` (um nível acima de `public_html/`, permissão
+  `600`), carregado por `config/env.php`. Variáveis já presentes no ambiente (hPanel/`SetEnv`)
+  têm prioridade e nunca são sobrescritas.
+- Ausência de variável obrigatória falha fechado, com mensagem genérica ao visitante.
+- Segredos **nunca** entram no Git, nos docs, nos seeds ou nos logs.
+
+### 9.4 Primeiro deploy (resumo)
+
+1. PHP 8.2 + extensões (`pdo_mysql`, `curl`, `json`, `mbstring`, `zip`, `openssl`, `fileinfo`) e
+   `display_errors = Off`.
+2. Domínio principal `megatecnologias.com` + subdomínios `api` e `painel` na mesma `public_html/`,
+   com SSL Let's Encrypt e HTTPS forçado.
+3. Banco novo MySQL (`u<id>_MegaHotSpot` / `u<id>_dbadmin`) criado no hPanel.
+4. `~/.megahotspot.env` criado fora da raiz web com as variáveis da §9.3.
+5. Git da Hostinger apontando para `main`, auto deploy ligado e webhook do GitHub ativo.
+6. Primeiro pull, permissões (`755`/`644`), importação de `sql/schema.sql` e seed com hashes
+   gerados fora do repositório.
+7. Smoke tests: login admin + superadmin, `sync.php` (201), `pending_users.php`, `leads.php`,
+   `export.php` com CPF mascarado e geração do ZIP do portal com `api.megatecnologias.com`.
+
+Passo a passo completo: `docs/deploy-hostinger.md`.
+
+### 9.5 Atualizações posteriores
+
+1. Testar em dev na branch de trabalho (push não publica).
+2. PR → revisão → merge na `main` → push na `main` → webhook → pull automático na Hostinger.
+3. Migration de banco executada manualmente, com backup/export prévio.
+4. Variável de ambiente nova configurada em `~/.megahotspot.env` **antes** do deploy.
+5. Conferir log de deploy no hPanel e repetir os smoke tests.
+
+### 9.6 Critérios de aceite de deploy
+
+- `https://api.megatecnologias.com/config/db.php`, `/sql/schema.sql`, `/logs/`,
+  `/hotspot/login.html` e `/.env` respondem 403/404 — nunca conteúdo.
+- Painéis abrem em HTTPS e autenticam; API responde JSON com status HTTP correto.
+- Nenhum segredo no repositório; `bash scripts/verificar_pre_deploy.sh` passa antes de cada merge.
+

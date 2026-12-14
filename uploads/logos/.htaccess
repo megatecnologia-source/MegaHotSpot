@@ -1,0 +1,21 @@
+# uploads/logos/ — apenas imagens; nenhum script pode ser executado aqui
+<IfModule mod_autoindex.c>
+    Options -Indexes -ExecCGI
+</IfModule>
+RemoveHandler .php .phtml .phar .sh .cgi .pl .py
+RemoveType .php .phtml .phar
+
+<FilesMatch "\.(php|phtml|phar|sh|cgi|pl|py|htaccess)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox"
+</IfModule>
