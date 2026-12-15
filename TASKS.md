@@ -88,6 +88,24 @@
 - [x] Remover `admin/backup_orig/`, `superadmin/backup_orig/` e `hotspot/backup_orig/` (cópias antigas com CDN externo que seriam servidas em produção)
 - [x] `scripts/verificar_pre_deploy.sh` — verificação automatizada da §7 (PHP lint, domínio sem `.br`, CORS, CDN, segredos, `.htaccess`, env) para rodar antes de cada merge
 
+## Sprint 10 — Deploy 100% automático [`docs/sprints/SPRINT_10_ deployautomatico.md`] [`docs/deploy-automatico.md`]
+
+- [x] **10.1** `scripts/deploy_runner.php` — runner CLI (403 via web), lock, detecção de mudança por hash, validação de env (só nomes), backup antes de migrar, seed do superadmin, opcache, health interno, estado JSON e log
+- [x] **10.2** `scripts/migrate.php` — motor de migrations com `schema_migrations` + checksum SHA-256, baseline marcado, CLI manual (`--status`)
+- [x] **10.3** `sql/migrations/000_schema_inicial.sql` — baseline idempotente do schema final; `001`..`012` mantidas e marcadas no baseline; decisão registrada em `sql/migrations/README.md`
+- [x] **10.4** `api/v1/health.php` + `api/v1/.htaccess` — `GET /api/v1/health` (200 ok / 503 genérico)
+- [x] **10.5** `config/app.php` e `config/env.php` — `PAINEL_BASE_URL` e `API_BASE_URL` via ambiente com padrão de produção; `.env.example` com todas as chaves (inclui `SUPERADMIN_EMAIL`, `SUPERADMIN_PASSWORD`, `CRON_TOKEN`)
+- [x] **10.6** `.github/workflows/deploy-check.yml` — fiscal externo pós-push na `main` (~6 min de tentativas, sem secrets)
+- [x] **10.7** `docs/deploy-automatico.md` + `SPEC.md` 1.3 + este `TASKS.md`
+- [x] **10.8** Testes de aceite em dev (§7 do plano, itens 1–8) — executados localmente com MySQL 8.0 em container e PHP 8.3; ver `docs/sprints/SPRINT_10_relatorio.md`
+- [ ] **10.9** Configuração única no hPanel (subdomínios, banco, `.megahotspot.env`, cron 1 min, Git na `main`) — Emanuel
+- [ ] **10.10** Testes em produção (§7 do plano, itens 9–15) após merge na `main`
+
+### Pendências resolvidas (10.11–10.13)
+- [x] **10.11** Remover Bootstrap/Bootstrap Icons via CDN do `superadmin/` — CSS local em `superadmin/assets/superadmin.css`, sem framework
+- [x] **10.12** Troca de senha no primeiro login — migration `013_superadmins_must_change_password.sql`, `must_change_password`, `superadmin/trocar_senha.php`, `api/v1/superadmin_password.php` e audit log
+- [x] **10.13** Motor de migrations executa `013+` após o baseline (não marca sem executar) e docs/README/schema atualizados
+
 ---
 
 ## Já prontos (não tocar)

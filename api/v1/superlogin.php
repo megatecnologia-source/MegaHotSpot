@@ -3,7 +3,8 @@
  * api/v1/superlogin.php
  * Endpoint de autenticação para o superadmin.
  */
-session_start();
+require_once __DIR__ . '/../../config/security.php';
+secure_session_start();
 header('Content-Type: application/json');
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -26,14 +27,18 @@ if (empty($email) || empty($pass)) {
 
 try {
     $pdo  = DB::getInstance();
-    $stmt = $pdo->prepare("SELECT id, password_hash FROM superadmins WHERE email = :email LIMIT 1");
+    $stmt = $pdo->prepare("SELECT id, password_hash, must_change_password FROM superadmins WHERE email = :email LIMIT 1");
     $stmt->execute([':email' => $email]);
     $row  = $stmt->fetch();
 
     if ($row && password_verify($pass, $row['password_hash'])) {
-        $_SESSION['superadmin_id'] = $row['id'];
         session_regenerate_id(true);
-        echo json_encode(["status" => "success"]);
+        $_SESSION['superadmin_id'] = (int) $row['id'];
+        $_SESSION['superadmin_must_change_password'] = !empty($row['must_change_password']);
+        echo json_encode([
+            "status" => "success",
+            "must_change_password" => (bool) $_SESSION['superadmin_must_change_password'],
+        ]);
     } else {
         http_response_code(401);
         echo json_encode(["status" => "error", "message" => "Credenciais inválidas."]);
@@ -41,5 +46,4 @@ try {
 } catch (Throwable $e) {
     http_response_code(500);
     echo json_encode(["status" => "error", "message" => "Erro interno no servidor."]);
-
 }

@@ -26,8 +26,6 @@ try {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Painel Super Admin — Mega Hotspot</title>
-    <!-- We keep Bootstrap Icons for convenience -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css">
     <style>
         :root {
             --cor-primaria: #ff6b00;
@@ -243,7 +241,8 @@ try {
 <nav class="admin-nav">
     <a class="brand" href="#">MEGA HOTSPOT <small>SUPER ADMIN</small></a>
     <div class="user-info">
-        <span class="d-none d-md-block opacity-75">Logado como Admin</span>
+        <span class="small text-muted">Logado como Admin</span>
+        <a href="trocar_senha.php" class="logout-btn">Alterar senha</a>
         <a href="logout.php" class="logout-btn">Sair</a>
     </div>
 </nav>

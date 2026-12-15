@@ -36,294 +36,285 @@ $hasMkPass = !empty($est['mikrotik_api_pass_encrypted']) || !empty($est['mikroti
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Editar Cliente — Mega Hotspot</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <style>
-        :root { --cor-primaria: #e05c00; }
-        .navbar { background-color: var(--cor-primaria); }
-        .section-title { border-bottom: 2px solid #eee; padding-bottom: 0.5rem; margin-bottom: 1.5rem; font-weight: 700; color: #444; }
-        .preview-box { border: 1px solid #ddd; border-radius: 10px; padding: 20px; text-align: center; }
-        .hs-btn-preview { padding: 10px 20px; border-radius: 8px; border: none; font-weight: 700; color: #fff; }
-    </style>
+    <link rel="stylesheet" href="assets/superadmin.css">
 </head>
-<body class="bg-light">
+<body>
 
-<nav class="navbar navbar-expand-lg navbar-dark mb-4">
-    <div class="container">
-        <a class="navbar-brand" href="index.php">MEGA HOTSPOT <small class="fw-light" style="font-size: 0.6em;">SUPER ADMIN</small></a>
-        <div class="d-flex">
-            <a href="../api/v1/gerar_pacote.php?id=<?= $id ?>" class="btn btn-success btn-sm me-2">Download Pacote ZIP (Fallback)</a>
-            <a href="index.php" class="btn btn-outline-light btn-sm">Voltar</a>
-        </div>
+<nav class="topbar">
+    <a class="brand" href="index.php">Mega Hotspot <small>Super Admin</small></a>
+    <div class="topbar-actions">
+        <a href="../api/v1/gerar_pacote.php?id=<?= $id ?>" class="btn btn-sm btn-success">Download Pacote ZIP (Fallback)</a>
+        <a href="index.php" class="btn btn-sm">Voltar</a>
     </div>
 </nav>
 
-<div class="container pb-5">
-    <div class="row justify-content-center">
-        <div class="col-lg-10">
-            <div class="card shadow-sm border-0 rounded-3 mb-4">
-                <div class="card-body p-4 p-md-5">
-                    <div class="d-flex justify-content-between align-items-start mb-4">
-                        <h2>Editar: <?= htmlspecialchars($est['nome']) ?></h2>
-                        <div class="text-end">
-                            <small class="text-muted d-block">Token Fallback do Estabelecimento:</small>
-                            <code class="fw-bold"><?= htmlspecialchars($est['cliente_token']) ?></code>
-                        </div>
-                    </div>
-
-                    <form id="formEditar">
-                        <input type="hidden" name="id" value="<?= $id ?>">
-
-                        <!-- Seção 1: Acesso -->
-                        <div class="section-title">1. Dados de Acesso ao Painel</div>
-                        <div class="row g-3 mb-4">
-                            <div class="col-md-6">
-                                <label class="form-label">Nome do Estabelecimento</label>
-                                <input type="text" name="nome" class="form-control" required value="<?= htmlspecialchars($est['nome']) ?>">
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label">E-mail de Login</label>
-                                <input type="email" name="email_login" class="form-control" required value="<?= htmlspecialchars($est['email_login']) ?>">
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label">Nova Senha <small>(deixe em branco para não alterar)</small></label>
-                                <input type="password" name="password" class="form-control" minlength="8">
-                            </div>
-                        </div>
-
-                        <!-- Seção 2: MikroTik Fallback -->
-                        <div class="section-title d-flex justify-content-between align-items-center">
-                            <span>2. Integração MikroTik Fallback (Estabelecimento)</span>
-                            <button type="button" class="btn btn-sm btn-outline-primary" id="btnTestRouter">Testar Conexão</button>
-                        </div>
-                        <div id="routerAlert" class="alert d-none mt-2"></div>
-                        <div class="row g-3 mb-4 mt-1">
-                            <div class="col-md-4">
-                                <label class="form-label">IP/Host do MikroTik</label>
-                                <input type="text" name="mikrotik_ip" class="form-control" value="<?= htmlspecialchars($est['mikrotik_ip']) ?>">
-                            </div>
-                            <div class="col-md-2">
-                                <label class="form-label">Porta</label>
-                                <input type="number" name="mikrotik_port" class="form-control" value="<?= (int) $est['mikrotik_port'] ?>">
-                            </div>
-                            <div class="col-md-3">
-                                <label class="form-label">Usuário API</label>
-                                <input type="text" name="mikrotik_api_user" class="form-control" value="<?= htmlspecialchars($est['mikrotik_api_user']) ?>">
-                            </div>
-                            <div class="col-md-3">
-                                <label class="form-label">Senha API <?= $hasMkPass ? '<span class="badge bg-success">configurada</span>' : '' ?></label>
-                                <input type="password" name="mikrotik_api_pass" class="form-control" placeholder="<?= $hasMkPass ? '•••••••• (manter atual)' : 'Definir senha API' ?>">
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label">Profile Hotspot</label>
-                                <input type="text" name="mikrotik_profile" class="form-control" value="<?= htmlspecialchars($est['mikrotik_profile']) ?>">
-                            </div>
-                        </div>
-
-                        <!-- Seção 3: Branding -->
-                        <div class="section-title">3. Identidade Visual (Branding)</div>
-                        <div class="row mb-4">
-                            <div class="col-md-8">
-                                <div class="row g-3">
-                                    <div class="col-12">
-                                        <label class="form-label">Logo (URL ou Upload)</label>
-                                        <div class="d-flex gap-3 mb-2">
-                                            <div class="form-check">
-                                                <input class="form-check-input" type="radio" name="logo_type" id="logo_type_url" value="url" checked>
-                                                <label class="form-check-label" for="logo_type_url">Usar URL</label>
-                                            </div>
-                                            <div class="form-check">
-                                                <input class="form-check-input" type="radio" name="logo_type" id="logo_type_file" value="file">
-                                                <label class="form-check-label" for="logo_type_file">Fazer Upload</label>
-                                            </div>
-                                        </div>
-                                        <input type="text" name="logo_url" id="input_logo_url" class="form-control" placeholder="https://..." value="<?= htmlspecialchars($est['logo_url'] ?? '') ?>">
-                                        <input type="file" name="logo_file" id="input_logo_file" class="form-control d-none" accept="image/png, image/jpeg, image/webp, image/svg+xml">
-                                        <?php if (!empty($est['logo_url']) && strpos($est['logo_url'], '/uploads/logos/') !== false): ?>
-                                            <small class="text-muted d-block mt-1">Logo atual: <a href="..<?= htmlspecialchars($est['logo_url']) ?>" target="_blank">Ver Imagem</a></small>
-                                        <?php endif; ?>
-                                    </div>
-                                    <div class="col-md-6">
-                                        <label class="form-label">Cor Primária (Botões)</label>
-                                        <input type="color" name="cor_primaria" id="cor_primaria" class="form-control form-control-color w-100" value="<?= htmlspecialchars($est['cor_primaria']) ?>">
-                                    </div>
-                                    <div class="col-md-6">
-                                        <label class="form-label">Cor Secundária</label>
-                                        <input type="color" name="cor_secundaria" class="form-control form-control-color w-100" value="<?= htmlspecialchars($est['cor_secundaria']) ?>">
-                                    </div>
-                                    <div class="col-md-6">
-                                        <label class="form-label">Fundo (Início)</label>
-                                        <input type="color" name="cor_fundo1" id="cor_fundo1" class="form-control form-control-color w-100" value="<?= htmlspecialchars($est['cor_fundo1']) ?>">
-                                    </div>
-                                    <div class="col-md-6">
-                                        <label class="form-label">Fundo (Fim)</label>
-                                        <input type="color" name="cor_fundo2" id="cor_fundo2" class="form-control form-control-color w-100" value="<?= htmlspecialchars($est['cor_fundo2']) ?>">
-                                    </div>
-                                    <div class="col-12">
-                                        <label class="form-label">Mensagem de Boas-vindas</label>
-                                        <input type="text" name="boas_vindas" class="form-control" value="<?= htmlspecialchars($est['boas_vindas'] ?? '') ?>">
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label d-block text-center">Preview</label>
-                                <div class="preview-box" id="preview_bg">
-                                    <div class="text-white small mb-3">Exemplo de Botão</div>
-                                    <button type="button" class="hs-btn-preview" id="preview_btn">Conectar Agora</button>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Seção 4: LGPD -->
-                        <div class="section-title">4. Compliance LGPD</div>
-                        <div class="row g-3 mb-4">
-                            <div class="col-md-8">
-                                <label class="form-label">Nome Jurídico da Empresa</label>
-                                <input type="text" name="lgpd_nome_empresa" class="form-control" required value="<?= htmlspecialchars($est['lgpd_nome_empresa'] ?? '') ?>">
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label">CNPJ</label>
-                                <input type="text" name="lgpd_cnpj" class="form-control" value="<?= htmlspecialchars($est['lgpd_cnpj'] ?? '') ?>">
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label">E-mail do Responsável (DPO)</label>
-                                <input type="email" name="lgpd_email_dpo" class="form-control" value="<?= htmlspecialchars($est['lgpd_email_dpo'] ?? '') ?>">
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label">URL da Política de Privacidade</label>
-                                <input type="url" name="lgpd_url_politica" class="form-control" value="<?= htmlspecialchars($est['lgpd_url_politica'] ?? '') ?>">
-                            </div>
-                            <div class="col-12">
-                                <label class="form-label">Texto de Consentimento</label>
-                                <textarea name="lgpd_texto_consentimento" class="form-control" rows="4"><?= htmlspecialchars($est['lgpd_texto_consentimento'] ?? '') ?></textarea>
-                            </div>
-                        </div>
-
-                        <div id="alert" class="alert d-none"></div>
-
-                        <div class="d-grid gap-2">
-                            <button type="submit" class="btn btn-primary btn-lg" id="btnSubmit">Salvar Alterações do Estabelecimento</button>
-                        </div>
-                    </form>
-                </div>
-            </div>
-
-            <!-- Seção 5: Unidades / Locations -->
-            <div class="card shadow-sm border-0 rounded-3">
-                <div class="card-body p-4 p-md-5">
-                    <div class="section-title d-flex justify-content-between align-items-center">
-                        <span>5. Unidades (Locations) & Pacotes MikroTik</span>
-                    </div>
-
-                    <div id="locAlert" class="alert d-none"></div>
-
-                    <?php foreach ($locations as $loc): ?>
-                    <?php $locHasPass = !empty($loc['mikrotik_api_pass_encrypted']); ?>
-                    <div class="border rounded p-3 mb-3 bg-white">
-                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                            <div>
-                                <strong><?= htmlspecialchars($loc['nome']) ?></strong>
-                                <span class="badge bg-secondary ms-1"><?= htmlspecialchars($loc['tipo']) ?></span>
-                                <span class="badge <?= $loc['ativo'] ? 'bg-success' : 'bg-danger' ?> ms-1">
-                                    <?= $loc['ativo'] ? 'Ativa' : 'Inativa' ?>
-                                </span>
-                                <span class="badge bg-info text-dark ms-1"><?= (int) $loc['total_leads'] ?> leads</span>
-                                <div class="small text-muted mt-1">
-                                    Token da Unidade: <code><?= htmlspecialchars($loc['cliente_token']) ?></code>
-                                </div>
-                            </div>
-                            <div class="d-flex flex-wrap gap-2">
-                                <button type="button" class="btn btn-sm btn-outline-primary" onclick="testarLocation(<?= (int) $loc['id'] ?>)">Testar MikroTik</button>
-                                <a href="../api/v1/gerar_pacote.php?location_id=<?= (int) $loc['id'] ?>" class="btn btn-sm btn-success">Pacote ZIP</a>
-                                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="toggleLocation(<?= (int) $loc['id'] ?>)">
-                                    <?= $loc['ativo'] ? 'Desativar' : 'Ativar' ?>
-                                </button>
-                            </div>
-                        </div>
-
-                        <form class="form-loc-update row g-2" data-loc-id="<?= (int) $loc['id'] ?>">
-                            <input type="hidden" name="id" value="<?= (int) $loc['id'] ?>">
-                            <div class="col-md-3">
-                                <label class="form-label small mb-1">Nome</label>
-                                <input type="text" name="nome" class="form-control form-control-sm" required value="<?= htmlspecialchars($loc['nome']) ?>">
-                            </div>
-                            <div class="col-md-2">
-                                <label class="form-label small mb-1">Tipo</label>
-                                <select name="tipo" class="form-select form-select-sm">
-                                    <?php foreach (['restaurante', 'loja', 'academia', 'clinica'] as $tp): ?>
-                                    <option value="<?= $tp ?>" <?= $loc['tipo'] === $tp ? 'selected' : '' ?>><?= ucfirst($tp) ?></option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label small mb-1">Endereço</label>
-                                <input type="text" name="endereco" class="form-control form-control-sm" value="<?= htmlspecialchars($loc['endereco'] ?? '') ?>">
-                            </div>
-                            <div class="col-md-3">
-                                <label class="form-label small mb-1">IP/Host MikroTik</label>
-                                <input type="text" name="mikrotik_ip" class="form-control form-control-sm" value="<?= htmlspecialchars($loc['mikrotik_ip']) ?>">
-                            </div>
-                            <div class="col-md-2">
-                                <label class="form-label small mb-1">Porta</label>
-                                <input type="number" name="mikrotik_port" class="form-control form-control-sm" value="<?= (int) $loc['mikrotik_port'] ?>">
-                            </div>
-                            <div class="col-md-3">
-                                <label class="form-label small mb-1">Usuário API</label>
-                                <input type="text" name="mikrotik_api_user" class="form-control form-control-sm" value="<?= htmlspecialchars($loc['mikrotik_api_user']) ?>">
-                            </div>
-                            <div class="col-md-3">
-                                <label class="form-label small mb-1">Senha API <?= $locHasPass ? '(configurada)' : '' ?></label>
-                                <input type="password" name="mikrotik_api_pass" class="form-control form-control-sm" placeholder="<?= $locHasPass ? '•••••••• (manter)' : 'Definir' ?>">
-                            </div>
-                            <div class="col-md-2">
-                                <label class="form-label small mb-1">Profile</label>
-                                <input type="text" name="mikrotik_profile" class="form-control form-control-sm" value="<?= htmlspecialchars($loc['mikrotik_profile']) ?>">
-                            </div>
-                            <div class="col-md-2 d-flex align-items-end">
-                                <button type="submit" class="btn btn-sm btn-primary w-100">Salvar Unidade</button>
-                            </div>
-                        </form>
-                    </div>
-                    <?php endforeach; ?>
-
-                    <h6 class="mt-4 mb-3 fw-bold">+ Adicionar Nova Unidade</h6>
-                    <form id="formNovaLocation" class="row g-2 border rounded p-3 bg-light">
-                        <input type="hidden" name="estabelecimento_id" value="<?= $id ?>">
-                        <div class="col-md-3">
-                            <input type="text" name="nome" class="form-control form-control-sm" required placeholder="Nome (ex: Filial Centro)">
-                        </div>
-                        <div class="col-md-2">
-                            <select name="tipo" class="form-select form-select-sm">
-                                <option value="restaurante">Restaurante</option>
-                                <option value="loja">Loja</option>
-                                <option value="academia">Academia</option>
-                                <option value="clinica">Clínica</option>
-                            </select>
-                        </div>
-                        <div class="col-md-4">
-                            <input type="text" name="endereco" class="form-control form-control-sm" placeholder="Endereço">
-                        </div>
-                        <div class="col-md-3">
-                            <input type="text" name="mikrotik_ip" class="form-control form-control-sm" placeholder="IP/Host MikroTik">
-                        </div>
-                        <div class="col-md-2">
-                            <input type="number" name="mikrotik_port" class="form-control form-control-sm" value="443">
-                        </div>
-                        <div class="col-md-3">
-                            <input type="text" name="mikrotik_api_user" class="form-control form-control-sm" placeholder="Usuário API">
-                        </div>
-                        <div class="col-md-3">
-                            <input type="password" name="mikrotik_api_pass" class="form-control form-control-sm" placeholder="Senha API">
-                        </div>
-                        <div class="col-md-2">
-                            <input type="text" name="mikrotik_profile" class="form-control form-control-sm" value="hotspot-guest">
-                        </div>
-                        <div class="col-md-2">
-                            <button type="submit" class="btn btn-sm btn-success w-100">Criar Unidade</button>
-                        </div>
-                    </form>
-                </div>
+<div class="page">
+    <div class="card">
+        <div class="card-header">
+            <h1 class="page-title">Editar: <?= htmlspecialchars($est['nome']) ?></h1>
+            <div class="text-end">
+                <span class="field-label d-block">Token Fallback do Estabelecimento</span>
+                <code class="fw-bold"><?= htmlspecialchars($est['cliente_token']) ?></code>
             </div>
         </div>
+
+        <form id="formEditar">
+            <input type="hidden" name="id" value="<?= $id ?>">
+
+            <!-- Seção 1: Acesso -->
+            <div class="section-title">1. Dados de Acesso ao Painel</div>
+            <div class="grid grid-3">
+                <div class="field">
+                    <label for="nome">Nome do Estabelecimento</label>
+                    <input type="text" name="nome" id="nome" required value="<?= htmlspecialchars($est['nome']) ?>">
+                </div>
+                <div class="field">
+                    <label for="email_login">E-mail de Login</label>
+                    <input type="email" name="email_login" id="email_login" required value="<?= htmlspecialchars($est['email_login']) ?>">
+                </div>
+                <div class="field">
+                    <label for="password">Nova Senha <span class="hint">(deixe em branco para não alterar)</span></label>
+                    <input type="password" name="password" id="password" minlength="8" autocomplete="new-password">
+                </div>
+            </div>
+
+            <!-- Seção 2: MikroTik Fallback -->
+            <div class="section-title">
+                <span>2. Integração MikroTik Fallback (Estabelecimento)</span>
+                <button type="button" class="btn btn-sm" id="btnTestRouter">Testar Conexão</button>
+            </div>
+            <div id="routerAlert" class="alert d-none"></div>
+            <div class="grid grid-3">
+                <div class="field">
+                    <label for="mikrotik_ip">IP/Host do MikroTik</label>
+                    <input type="text" name="mikrotik_ip" id="mikrotik_ip" value="<?= htmlspecialchars($est['mikrotik_ip']) ?>">
+                </div>
+                <div class="field">
+                    <label for="mikrotik_port">Porta</label>
+                    <input type="number" name="mikrotik_port" id="mikrotik_port" value="<?= (int) $est['mikrotik_port'] ?>">
+                </div>
+                <div class="field">
+                    <label for="mikrotik_profile">Profile Hotspot</label>
+                    <input type="text" name="mikrotik_profile" id="mikrotik_profile" value="<?= htmlspecialchars($est['mikrotik_profile']) ?>">
+                </div>
+                <div class="field">
+                    <label for="mikrotik_api_user">Usuário API</label>
+                    <input type="text" name="mikrotik_api_user" id="mikrotik_api_user" value="<?= htmlspecialchars($est['mikrotik_api_user']) ?>">
+                </div>
+                <div class="field">
+                    <label for="mikrotik_api_pass">
+                        Senha API <?= $hasMkPass ? '<span class="badge badge-success">configurada</span>' : '' ?>
+                    </label>
+                    <input type="password" name="mikrotik_api_pass" id="mikrotik_api_pass" placeholder="<?= $hasMkPass ? '•••••••• (manter atual)' : 'Definir senha API' ?>" autocomplete="new-password">
+                </div>
+            </div>
+
+            <!-- Seção 3: Branding -->
+            <div class="section-title">3. Identidade Visual (Branding)</div>
+            <div class="grid grid-2">
+                <div>
+                    <div class="field mb-2">
+                        <span class="field-label">Logo (URL ou Upload)</span>
+                        <div class="radio-row">
+                            <label>
+                                <input type="radio" name="logo_type" id="logo_type_url" value="url" checked>
+                                Usar URL
+                            </label>
+                            <label>
+                                <input type="radio" name="logo_type" id="logo_type_file" value="file">
+                                Fazer Upload
+                            </label>
+                        </div>
+                        <input type="text" name="logo_url" id="input_logo_url" placeholder="https://..." value="<?= htmlspecialchars($est['logo_url'] ?? '') ?>">
+                        <input type="file" name="logo_file" id="input_logo_file" class="d-none" accept="image/png, image/jpeg, image/webp, image/svg+xml">
+                        <?php if (!empty($est['logo_url']) && strpos($est['logo_url'], '/uploads/logos/') !== false): ?>
+                            <span class="hint">Logo atual: <a href="..<?= htmlspecialchars($est['logo_url']) ?>" target="_blank" rel="noopener">Ver Imagem</a></span>
+                        <?php endif; ?>
+                    </div>
+                    <div class="grid grid-2">
+                        <div class="field">
+                            <label for="cor_primaria">Cor Primária (Botões)</label>
+                            <input type="color" name="cor_primaria" id="cor_primaria" value="<?= htmlspecialchars($est['cor_primaria']) ?>">
+                        </div>
+                        <div class="field">
+                            <label for="cor_secundaria">Cor Secundária</label>
+                            <input type="color" name="cor_secundaria" id="cor_secundaria" value="<?= htmlspecialchars($est['cor_secundaria']) ?>">
+                        </div>
+                        <div class="field">
+                            <label for="cor_fundo1">Fundo (Início)</label>
+                            <input type="color" name="cor_fundo1" id="cor_fundo1" value="<?= htmlspecialchars($est['cor_fundo1']) ?>">
+                        </div>
+                        <div class="field">
+                            <label for="cor_fundo2">Fundo (Fim)</label>
+                            <input type="color" name="cor_fundo2" id="cor_fundo2" value="<?= htmlspecialchars($est['cor_fundo2']) ?>">
+                        </div>
+                    </div>
+                    <div class="field mt-2">
+                        <label for="boas_vindas">Mensagem de Boas-vindas</label>
+                        <input type="text" name="boas_vindas" id="boas_vindas" value="<?= htmlspecialchars($est['boas_vindas'] ?? '') ?>">
+                    </div>
+                </div>
+                <div>
+                    <span class="field-label">Preview</span>
+                    <div class="preview-box mt-1" id="preview_bg">
+                        <div class="small muted mb-3">Exemplo de Botão</div>
+                        <button type="button" class="hs-btn-preview" id="preview_btn">Conectar Agora</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Seção 4: LGPD -->
+            <div class="section-title">4. Compliance LGPD</div>
+            <div class="grid grid-3">
+                <div class="field span-2">
+                    <label for="lgpd_nome_empresa">Nome Jurídico da Empresa</label>
+                    <input type="text" name="lgpd_nome_empresa" id="lgpd_nome_empresa" required value="<?= htmlspecialchars($est['lgpd_nome_empresa'] ?? '') ?>">
+                </div>
+                <div class="field">
+                    <label for="lgpd_cnpj">CNPJ</label>
+                    <input type="text" name="lgpd_cnpj" id="lgpd_cnpj" value="<?= htmlspecialchars($est['lgpd_cnpj'] ?? '') ?>">
+                </div>
+                <div class="field">
+                    <label for="lgpd_email_dpo">E-mail do Responsável (DPO)</label>
+                    <input type="email" name="lgpd_email_dpo" id="lgpd_email_dpo" value="<?= htmlspecialchars($est['lgpd_email_dpo'] ?? '') ?>">
+                </div>
+                <div class="field span-2">
+                    <label for="lgpd_url_politica">URL da Política de Privacidade</label>
+                    <input type="url" name="lgpd_url_politica" id="lgpd_url_politica" value="<?= htmlspecialchars($est['lgpd_url_politica'] ?? '') ?>">
+                </div>
+                <div class="field span-3">
+                    <label for="lgpd_texto_consentimento">Texto de Consentimento</label>
+                    <textarea name="lgpd_texto_consentimento" id="lgpd_texto_consentimento" rows="4"><?= htmlspecialchars($est['lgpd_texto_consentimento'] ?? '') ?></textarea>
+                </div>
+            </div>
+
+            <div id="alert" class="alert d-none"></div>
+
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary btn-lg btn-block" id="btnSubmit">Salvar Alterações do Estabelecimento</button>
+            </div>
+        </form>
+    </div>
+
+    <!-- Seção 5: Unidades / Locations -->
+    <div class="card">
+        <div class="section-title">5. Unidades (Locations) &amp; Pacotes MikroTik</div>
+
+        <div id="locAlert" class="alert d-none"></div>
+
+        <?php foreach ($locations as $loc): ?>
+        <?php $locHasPass = !empty($loc['mikrotik_api_pass_encrypted']); ?>
+        <div class="location-card">
+            <div class="location-head">
+                <div>
+                    <strong><?= htmlspecialchars($loc['nome']) ?></strong>
+                    <span class="badge badge-muted"><?= htmlspecialchars($loc['tipo']) ?></span>
+                    <span class="badge <?= $loc['ativo'] ? 'badge-success' : 'badge-danger' ?>">
+                        <?= $loc['ativo'] ? 'Ativa' : 'Inativa' ?>
+                    </span>
+                    <span class="badge badge-info"><?= (int) $loc['total_leads'] ?> leads</span>
+                    <div class="small muted mt-1">
+                        Token da Unidade: <code><?= htmlspecialchars($loc['cliente_token']) ?></code>
+                    </div>
+                </div>
+                <div class="flex-row">
+                    <button type="button" class="btn btn-sm" onclick="testarLocation(<?= (int) $loc['id'] ?>)">Testar MikroTik</button>
+                    <a href="../api/v1/gerar_pacote.php?location_id=<?= (int) $loc['id'] ?>" class="btn btn-sm btn-success">Pacote ZIP</a>
+                    <button type="button" class="btn btn-sm btn-muted" onclick="toggleLocation(<?= (int) $loc['id'] ?>)">
+                        <?= $loc['ativo'] ? 'Desativar' : 'Ativar' ?>
+                    </button>
+                </div>
+            </div>
+
+            <form class="form-loc-update grid grid-4" data-loc-id="<?= (int) $loc['id'] ?>">
+                <input type="hidden" name="id" value="<?= (int) $loc['id'] ?>">
+                <div class="field">
+                    <label>Nome</label>
+                    <input type="text" name="nome" required value="<?= htmlspecialchars($loc['nome']) ?>">
+                </div>
+                <div class="field">
+                    <label>Tipo</label>
+                    <select name="tipo">
+                        <?php foreach (['restaurante', 'loja', 'academia', 'clinica'] as $tp): ?>
+                        <option value="<?= $tp ?>" <?= $loc['tipo'] === $tp ? 'selected' : '' ?>><?= ucfirst($tp) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="field span-2">
+                    <label>Endereço</label>
+                    <input type="text" name="endereco" value="<?= htmlspecialchars($loc['endereco'] ?? '') ?>">
+                </div>
+                <div class="field">
+                    <label>IP/Host MikroTik</label>
+                    <input type="text" name="mikrotik_ip" value="<?= htmlspecialchars($loc['mikrotik_ip']) ?>">
+                </div>
+                <div class="field">
+                    <label>Porta</label>
+                    <input type="number" name="mikrotik_port" value="<?= (int) $loc['mikrotik_port'] ?>">
+                </div>
+                <div class="field">
+                    <label>Profile</label>
+                    <input type="text" name="mikrotik_profile" value="<?= htmlspecialchars($loc['mikrotik_profile']) ?>">
+                </div>
+                <div class="field">
+                    <label>Usuário API</label>
+                    <input type="text" name="mikrotik_api_user" value="<?= htmlspecialchars($loc['mikrotik_api_user']) ?>">
+                </div>
+                <div class="field">
+                    <label>Senha API <?= $locHasPass ? '(configurada)' : '' ?></label>
+                    <input type="password" name="mikrotik_api_pass" placeholder="<?= $locHasPass ? '•••••••• (manter)' : 'Definir' ?>" autocomplete="new-password">
+                </div>
+                <div class="field" style="justify-content: flex-end;">
+                    <button type="submit" class="btn btn-sm btn-primary">Salvar Unidade</button>
+                </div>
+            </form>
+        </div>
+        <?php endforeach; ?>
+
+        <h2 class="section-title mt-3">+ Adicionar Nova Unidade</h2>
+        <form id="formNovaLocation" class="grid grid-4">
+            <input type="hidden" name="estabelecimento_id" value="<?= $id ?>">
+            <div class="field">
+                <label>Nome</label>
+                <input type="text" name="nome" required placeholder="Nome (ex: Filial Centro)">
+            </div>
+            <div class="field">
+                <label>Tipo</label>
+                <select name="tipo">
+                    <option value="restaurante">Restaurante</option>
+                    <option value="loja">Loja</option>
+                    <option value="academia">Academia</option>
+                    <option value="clinica">Clínica</option>
+                </select>
+            </div>
+            <div class="field span-2">
+                <label>Endereço</label>
+                <input type="text" name="endereco" placeholder="Endereço">
+            </div>
+            <div class="field">
+                <label>IP/Host MikroTik</label>
+                <input type="text" name="mikrotik_ip" placeholder="IP/Host MikroTik">
+            </div>
+            <div class="field">
+                <label>Porta</label>
+                <input type="number" name="mikrotik_port" value="443">
+            </div>
+            <div class="field">
+                <label>Profile</label>
+                <input type="text" name="mikrotik_profile" value="hotspot-guest">
+            </div>
+            <div class="field">
+                <label>Usuário API</label>
+                <input type="text" name="mikrotik_api_user" placeholder="Usuário API">
+            </div>
+            <div class="field">
+                <label>Senha API</label>
+                <input type="password" name="mikrotik_api_pass" placeholder="Senha API" autocomplete="new-password">
+            </div>
+            <div class="field" style="justify-content: flex-end;">
+                <button type="submit" class="btn btn-sm btn-success">Criar Unidade</button>
+            </div>
+        </form>
     </div>
 </div>
 

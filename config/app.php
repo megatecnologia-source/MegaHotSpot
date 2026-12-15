@@ -6,8 +6,20 @@
 
 require_once __DIR__ . '/env.php';
 
-const API_BASE_URL       = 'https://api.megatecnologias.com';
-const PAINEL_BASE_URL    = 'https://painel.megatecnologias.com';
+/**
+ * Bases configuráveis por ambiente (Sprint 10).
+ * Usam PAINEL_BASE_URL / API_BASE_URL do ambiente, com padrão de produção.
+ */
+if (!defined('API_BASE_URL')) {
+    $apiBaseEnv = trim((string) getenv('API_BASE_URL'));
+    define('API_BASE_URL', rtrim($apiBaseEnv !== '' ? $apiBaseEnv : 'https://api.megatecnologias.com', '/'));
+}
+if (!defined('PAINEL_BASE_URL')) {
+    $painelBaseEnv = trim((string) getenv('PAINEL_BASE_URL'));
+    define('PAINEL_BASE_URL', rtrim($painelBaseEnv !== '' ? $painelBaseEnv : 'https://painel.megatecnologias.com', '/'));
+}
+unset($apiBaseEnv, $painelBaseEnv);
+
 const CONSENT_VERSION    = '1.0';
 const REVALIDATION_MONTHS = 6;
 const MIN_LEAD_AGE_YEARS = 13;

@@ -7,7 +7,8 @@
  * Ordem de precedência:
  *   1. Variável já presente no ambiente (hPanel / SetEnv / shell) — nunca é sobrescrita.
  *   2. Arquivo apontado por MEGAHOTSPOT_ENV_FILE.
- *   3. Arquivo padrão: um nível acima da raiz do site (<home>/.megahotspot.env).
+ *   3. Arquivo um nível acima da raiz do site (<home>/.megahotspot.env ou
+ *      <pasta do domínio>/.megahotspot.env).
  *
  * Segurança: este arquivo não contém segredos, nunca imprime valores e falha em
  * silêncio (config/db.php e config/crypto.php continuam falhando fechado).
@@ -17,16 +18,45 @@ if (!defined('MEGAHOTSPOT_ENV_LOADED')) {
     define('MEGAHOTSPOT_ENV_LOADED', true);
 
     /**
-     * Caminho padrão do arquivo de ambiente: um nível acima do public_html.
-     * Em produção: /home/u<id>/.megahotspot.env (não acessível pela web).
+     * Candidatos de caminho do arquivo de ambiente, em ordem de prioridade.
+     * Em produção (Hostinger): /home/u<id>/.megahotspot.env (fora do public_html).
+     *
+     * @return string[]
+     */
+    function megahotspot_env_candidates(): array
+    {
+        $candidates = [];
+
+        $custom = trim((string) getenv('MEGAHOTSPOT_ENV_FILE'));
+        if ($custom !== '') {
+            $candidates[] = $custom;
+        }
+
+        // Um nível acima da raiz do site (public_html/)
+        $candidates[] = dirname(__DIR__, 2) . '/.megahotspot.env';
+
+        // Home do usuário da conta (layout Hostinger/domains)
+        $home = trim((string) getenv('HOME'));
+        if ($home !== '') {
+            $candidates[] = rtrim($home, '/\\') . '/.megahotspot.env';
+        }
+
+        return array_values(array_unique($candidates));
+    }
+
+    /**
+     * Caminho do arquivo de ambiente: primeiro candidato existente ou o padrão.
+     * Também define a pasta base de estado/lock/log/backups do deploy automático.
      */
     function megahotspot_env_path(): string
     {
-        $custom = trim((string) getenv('MEGAHOTSPOT_ENV_FILE'));
-        if ($custom !== '') {
-            return $custom;
+        $candidates = megahotspot_env_candidates();
+        foreach ($candidates as $path) {
+            if (is_file($path)) {
+                return $path;
+            }
         }
-        return dirname(__DIR__, 2) . '/.megahotspot.env';
+        return $candidates[0];
     }
 
     /**
@@ -35,7 +65,15 @@ if (!defined('MEGAHOTSPOT_ENV_LOADED')) {
      */
     function load_env_file(?string $path = null): void
     {
-        $path = $path ?? megahotspot_env_path();
+        if ($path === null) {
+            foreach (megahotspot_env_candidates() as $candidate) {
+                if (is_file($candidate) && is_readable($candidate)) {
+                    load_env_file($candidate);
+                    return;
+                }
+            }
+            return;
+        }
 
         if ($path === '' || !is_file($path) || !is_readable($path)) {
             return;

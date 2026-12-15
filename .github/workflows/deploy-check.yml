@@ -1,0 +1,79 @@
+name: Deploy Check
+
+# Fiscal externo pós-push (Sprint 10): não acessa banco, não usa secrets,
+# não dispara deploy/migration — apenas confere se o site ficou saudável.
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  healthcheck:
+    name: Verificar produção
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Aguardar deploy e conferir health, painel e redirecionamento
+        shell: bash
+        run: |
+          set -u
+
+          HEALTH_URL="https://api.megatecnologias.com/api/v1/health"
+          ADMIN_URL="https://painel.megatecnologias.com/admin/"
+          ROOT_URL="https://megatecnologias.com/"
+
+          MAX_ATTEMPTS=18
+          SLEEP_SECONDS=20
+
+          for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
+            echo "--- Tentativa $attempt/$MAX_ATTEMPTS ($(date -u +%H:%M:%S) UTC) ---"
+
+            health_code=$(curl -sS -o /tmp/health.json -w '%{http_code}' --max-time 15 "$HEALTH_URL" || echo "000")
+            health_body=$(cat /tmp/health.json 2>/dev/null || true)
+
+            admin_code=$(curl -sS -L -o /dev/null -w '%{http_code}' --max-time 15 "$ADMIN_URL" || echo "000")
+
+            # Redirecionamento da raiz: sem seguir para inspecionar o status do redirect
+            root_location=$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 15 "$ROOT_URL" || echo "000 ")
+            root_code="${root_location%% *}"
+            root_target="${root_location#* }"
+            root_final_code=$(curl -sS -L -o /dev/null -w '%{http_code}' --max-time 15 "$ROOT_URL" || echo "000")
+
+            echo "health: HTTP $health_code body: $health_body"
+            echo "admin:  HTTP $admin_code"
+            echo "raiz:   HTTP $root_code -> ${root_target:-<sem redirect>} (final HTTP $root_final_code)"
+
+            health_ok=false
+            if [ "$health_code" = "200" ] && printf '%s' "$health_body" | grep -q '"status":"ok"'; then
+              health_ok=true
+            fi
+
+            admin_ok=false
+            if [ "$admin_code" = "200" ] || [ "$admin_code" = "302" ] || [ "$admin_code" = "301" ]; then
+              admin_ok=true
+            fi
+
+            root_ok=false
+            if [ "$root_code" = "301" ] || [ "$root_code" = "302" ] || [ "$root_code" = "307" ] || [ "$root_code" = "308" ]; then
+              root_ok=true
+            elif [ "$root_code" = "200" ] && [ "$root_final_code" = "200" ]; then
+              root_ok=true
+            fi
+
+            if [ "$health_ok" = true ] && [ "$admin_ok" = true ] && [ "$root_ok" = true ]; then
+              echo "OK: health, painel e redirecionamento da raiz responderam."
+              exit 0
+            fi
+
+            if [ "$attempt" -lt "$MAX_ATTEMPTS" ]; then
+              sleep "$SLEEP_SECONDS"
+            fi
+          done
+
+          echo "FALHA: produção não ficou saudável dentro do tempo esperado."
+          echo "URLs verificadas:"
+          echo "  - $HEALTH_URL (esperado HTTP 200 com {\"status\":\"ok\"})"
+          echo "  - $ADMIN_URL (esperado HTTP 200/30x)"
+          echo "  - $ROOT_URL (esperado redirecionar para o painel)"
+          echo "Últimos status: health=$health_code admin=$admin_code raiz=$root_code final=$root_final_code"
+          exit 1
