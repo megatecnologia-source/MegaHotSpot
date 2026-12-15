@@ -1,6 +1,6 @@
 # SPEC — Mega Hotspot SaaS
 **Metodologia:** Specification-Driven Development (SDD)  
-**Versão:** 1.2 — Sprint 9 (Primeiro deploy na Hostinger)  
+**Versão:** 1.3 — Sprint 10 (Deploy automático)  
 **Data:** 2026-12-14  
 
 ---
@@ -33,7 +33,7 @@ Estabelecimentos comerciais (restaurantes, lojas, academias, clínicas) têm cli
 | Router | MikroTik RouterOS 7.22.3 |
 | Frontend | HTML + Vanilla CSS + Vanilla JS (sem frameworks, sem CDN externo) |
 | Criptografia em repouso | OpenSSL AES-256-GCM (chave em `APP_ENCRYPTION_KEY`) + SHA-256 para lookup de CPF |
-| Deploy | Git + webhook do GitHub → `public_html/` na Hostinger (branch `main`) |
+| Deploy | Git + webhook do GitHub → `public_html/` na Hostinger (branch `main`) + cron `scripts/deploy_runner.php` (Sprint 10) |
 | Variáveis de ambiente | `getenv()` + arquivo `~/.megahotspot.env` fora do `public_html/` (Sprint 9) |
 
 ---
@@ -566,4 +566,54 @@ Passo a passo completo: `docs/deploy-hostinger.md`.
   `/hotspot/login.html` e `/.env` respondem 403/404 — nunca conteúdo.
 - Painéis abrem em HTTPS e autenticam; API responde JSON com status HTTP correto.
 - Nenhum segredo no repositório; `bash scripts/verificar_pre_deploy.sh` passa antes de cada merge.
+
+---
+
+## 10. Deploy automático (Sprint 10)
+
+**Decisão do Emanuel (2026-12-14):** deploy 100% automático — depois de uma configuração
+inicial única no hPanel, o dia a dia é só `commit → push na main`.
+
+### 10.1 Componentes
+
+| Componente | Função |
+|---|---|
+| `scripts/deploy_runner.php` | Runner CLI do deploy (cron a cada 1 min). Lock em arquivo fora de `public_html/`, detecção de mudança por hash SHA-256 de `sql/migrations/*.sql` + `sql/schema.sql` + `VERSION`, validação de ambiente (log só de nomes), backup antes de migrar, migrations, seed do superadmin (somente se `superadmins` vazia), `opcache_reset`, health interno, estado JSON e log |
+| `scripts/migrate.php` | Motor de migrations com tabela `schema_migrations` (nome, checksum SHA-256, data). Baseline `000` aplicado e `001`..`012` marcadas como aplicadas; migrations já aplicadas nunca podem ser editadas |
+| `sql/migrations/000_schema_inicial.sql` | Baseline idempotente (`CREATE TABLE IF NOT EXISTS`, sem `DROP`) igual ao schema final |
+| `api/v1/health.php` + `api/v1/.htaccess` | `GET /api/v1/health` → `200 {"status":"ok"}` ou `503 {"status":"error"}` (genérico, sem segredos) |
+| `.github/workflows/deploy-check.yml` | Fiscal externo no push da `main`: tenta por ~6 min health da API, painel e redirecionamento da raiz. Sem secrets, sem banco |
+| `config/env.php`, `config/app.php` | Carrega `.megahotspot.env` fora do `public_html/`; `PAINEL_BASE_URL` e `API_BASE_URL` vindos do ambiente com padrão de produção |
+
+### 10.2 Chaves de ambiente obrigatórias
+
+`DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS`, `APP_ENCRYPTION_KEY`, `APP_ENV`, `ALLOWED_ORIGINS`,
+`PAINEL_BASE_URL`, `API_BASE_URL`, `SUPERADMIN_EMAIL`, `SUPERADMIN_PASSWORD`, `CRON_TOKEN`.
+
+Chave ausente faz o runner falhar listando apenas o nome da chave (nunca o valor).
+
+### 10.3 Arquivos de controle (fora de `public_html/`)
+
+Na mesma pasta do `.megahotspot.env`: `.megahotspot-deploy-state.json`,
+`.megahotspot-deploy.log` (rotação ~1 MB), `.megahotspot-deploy.lock` e `backups/`
+(dumps `megahotspot-AAAAMMDD-HHMMSS.sql`, últimos 10).
+
+### 10.4 Fluxo
+
+1. Configuração única no hPanel: subdomínios na mesma `public_html/`, banco, `.megahotspot.env`
+   (600), cron de 1 min para `scripts/deploy_runner.php`, Git na `main`.
+2. Push na `main` → Hostinger atualiza arquivos → cron detecta hash novo → backup (se houver
+   migration pendente e dados) → migrations → seed se necessário → health → estado/log.
+3. GitHub Actions confirma health, painel e raiz.
+4. Nada mudou → runner sai em silêncio sem tocar no banco.
+
+### 10.5 Regras
+
+- O runner só roda em CLI (acesso web responde 403).
+- Migration aplicada nunca é editada; correção é migration nova.
+- Falha em migration para a execução, não grava o hash aplicado e tenta de novo no próximo ciclo.
+- Seed nunca recria nem reseta senha de superadmin existente.
+- Sem endpoint web de deploy; sem segredo no repositório, nos docs ou nos logs.
+- Guia operacional: `docs/deploy-automatico.md`.
+
 

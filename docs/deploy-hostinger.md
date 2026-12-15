@@ -1,5 +1,9 @@
 # Primeiro deploy na Hostinger — MegaHotSpot (Sprint 9)
 
+> **Sprint 10:** a parte manual de migrations, seed e deploy automático foi substituída pelo
+> fluxo automático descrito em `docs/deploy-automatico.md`. Este guia continua válido para
+> a configuração única do servidor (PHP/SSL/subdomínios/banco/env) e para conceitos gerais.
+
 Guia único do **primeiro deploy** da plataforma `megatecnologias.com` na Hostinger Business
 e do fluxo de atualizações posterior. Toda a configuração de servidor (hPanel) é feita pelo
 Emanuel; o código e a documentação vêm do repositório.

@@ -1,0 +1,5 @@
+# api/v1/ — rota amigável de health check (Sprint 10)
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^health/?$ health.php [L,QSA]
+</IfModule>
