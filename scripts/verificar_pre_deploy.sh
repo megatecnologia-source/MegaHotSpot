@@ -54,23 +54,15 @@ else
 fi
 
 # -----------------------------------------------------------------------------
-# 4. Sem CDN externo nos painéis e no portal (escopo do plano: admin/hotspot/api)
+# 4. Sem CDN externo nos painéis e no portal (admin, hotspot, api, superadmin)
 # -----------------------------------------------------------------------------
 CDN_ERRADO=$(grep -R "cdn\.jsdelivr\|unpkg\|cdnjs\|googleapis\.com/css" \
-    admin/ hotspot/ api/ 2>/dev/null)
+    admin/ hotspot/ api/ superadmin/ 2>/dev/null)
 if [ -z "$CDN_ERRADO" ]; then
-    ok "sem CDN externo em admin/, hotspot/ e api/"
+    ok "sem CDN externo em admin/, hotspot/, api/ e superadmin/"
 else
     falha "CDN externo encontrado:"
     echo "$CDN_ERRADO"
-fi
-
-# Pendência conhecida (não bloqueia o deploy, mas deve ser tratada): superadmin
-# ainda usa Bootstrap via CDN. Registrar no relatório da sprint.
-CDN_SUPERADMIN=$(grep -R "cdn\.jsdelivr\|unpkg\|cdnjs" superadmin/ 2>/dev/null)
-if [ -n "$CDN_SUPERADMIN" ]; then
-    echo "[AVISO] superadmin/ ainda usa CDN externo (pendência conhecida):"
-    echo "$CDN_SUPERADMIN" | sed 's/^/        /'
 fi
 
 # -----------------------------------------------------------------------------

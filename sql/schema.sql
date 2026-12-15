@@ -1,6 +1,7 @@
--- Mega Hotspot SaaS — Schema consolidado (após Sprint 8)
--- Equivalente ao resultado da execução sequencial de sql/migrations/001 a 012.
--- Executar com: mysql -u USER -p seu_banco < sql/schema.sql
+-- Mega Hotspot SaaS — Schema consolidado (baseline da Sprint 8, migrations 001 a 012)
+-- Para instalações novas, prefira: php scripts/migrate.php
+-- (aplica este baseline e as migrations posteriores, ex.: 013)
+-- Executar direto com: mysql -u USER -p seu_banco < sql/schema.sql
 
 SET FOREIGN_KEY_CHECKS = 0;
 

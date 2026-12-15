@@ -20,6 +20,18 @@
 const MIGRATE_BASELINE_FILE = '000_schema_inicial.sql';
 
 /**
+ * Migrations históricas já embutidas no baseline 000.
+ * Apenas 001..012 são marcadas como aplicadas na primeira execução.
+ * Migrations posteriores (013+) são executadas normalmente.
+ */
+function migrate_is_historical_baseline(string $name): bool
+{
+    return preg_match('/^0(\d{2})_/', $name, $m) === 1
+        && (int) $m[1] >= 1
+        && (int) $m[1] <= 12;
+}
+
+/**
  * Lista migrations *.sql em ordem alfabética (000, 001, ...).
  *
  * @return array<string,string> nome do arquivo => caminho absoluto
@@ -361,19 +373,25 @@ function migrate_run(PDO $pdo, string $dir, ?callable $log = null, bool $allowBa
             if ($name === $baseline || isset($applied[$name])) {
                 continue;
             }
+            if (!migrate_is_historical_baseline($name)) {
+                continue;
+            }
             migrate_record($pdo, $name, migrate_checksum($path));
+            $applied[$name] = migrate_checksum($path);
             $result['baseline_marked'][] = $name;
         }
 
         $log('Baseline aplicado; ' . count($result['baseline_marked']) . ' migration(s) anterior(es) marcada(s) como aplicadas.');
-        return $result;
     }
 
-    // 3. Execução incremental normal
-    foreach ($pending as $name) {
+    // 3. Execução incremental normal (inclui migrations posteriores ao baseline)
+    foreach ($files as $name => $path) {
+        if (isset($applied[$name])) {
+            continue;
+        }
         $log('Aplicando migration ' . $name . '...');
-        migrate_execute_file($pdo, $files[$name]);
-        migrate_record($pdo, $name, migrate_checksum($files[$name]));
+        migrate_execute_file($pdo, $path);
+        migrate_record($pdo, $name, migrate_checksum($path));
         $result['executed'][] = $name;
     }
 

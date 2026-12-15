@@ -4,7 +4,7 @@
 **Branch:** `deploy-automatico` (a partir da `main` `4eaa402`)
 **Plano:** `docs/sprints/SPRINT_10_ deployautomatico.md`
 **Guia:** `docs/deploy-automatico.md`
-**SPEC:** 1.3 — Sprint 10
+**SPEC:** 1.4 — Sprint 10
 
 ---
 
@@ -16,6 +16,10 @@
 | `scripts/migrate.php` | Criado — motor de migrations com `schema_migrations`, checksum SHA-256, baseline marcado e CLI (`--status`) |
 | `sql/migrations/000_schema_inicial.sql` | Criado — baseline idempotente (sem `DROP`, `CREATE TABLE IF NOT EXISTS`) |
 | `sql/migrations/001`..`012` | Mantidas sem alteração; marcadas como aplicadas no baseline |
+| `sql/migrations/013_superadmins_must_change_password.sql` | Criada — coluna `must_change_password` (primeiro login) |
+| `superadmin/assets/superadmin.css` | Criado — CSS local do Super Admin, sem framework/CDN |
+| `superadmin/trocar_senha.php` + `api/v1/superadmin_password.php` | Criados — troca de senha obrigatória no primeiro login e opcional depois |
+| `superadmin/login.php`, `novo.php`, `editar.php`, `index.php` | Reescritos sem Bootstrap CDN, mantendo campos e comportamentos |
 | `sql/migrations/README.md` | Atualizado com a decisão do baseline e o caminho para banco legado |
 | `api/v1/health.php` + `api/v1/.htaccess` | Criados — `GET /api/v1/health` (200 `{"status":"ok"}` / 503 `{"status":"error"}`) |
 | `.github/workflows/deploy-check.yml` | Criado — fiscal externo pós-push na `main` (até 18 tentativas a cada 20 s) |
@@ -49,9 +53,8 @@
    PHP sem `mysqldump`). Só roda quando há migration pendente e o banco já tem tabelas.
    Mantém os 10 últimos.
 5. **Seed/superadmin:** cria com `SUPERADMIN_EMAIL` + `password_hash(SUPERADMIN_PASSWORD)` se
-   `superadmins` estiver vazia; nunca recria nem altera. **Limitação:** o schema não tem coluna
-   de "trocar senha no primeiro login"; o seed registra aviso no log e o guia orienta trocar a
-   senha após o primeiro acesso. Não foi adicionada coluna/UI fora do escopo do plano.
+   `superadmins` estiver vazia; nunca recria nem altera. O usuário nasce com
+   `must_change_password = 1` e o primeiro login obriga a definir uma senha nova (ver seção 7).
 6. **Health:** exige `APP_ENCRYPTION_KEY` válida, conexão com o banco e as 8 tabelas de negócio
    + `schema_migrations`. Resposta sempre genérica.
 7. **Acesso web:** `scripts/deploy_runner.php` responde 403 fora de CLI; `scripts/` continua
@@ -86,11 +89,9 @@ superadmin e registrou 14 linhas em `schema_migrations`.
 - `php -l` (PHP 8.3): OK.
 - `megatecnologias.com.br` em código/portal/docs operacionais: nenhum.
 - `Access-Control-Allow-Origin: *`: nenhum.
-- CDN externo em `admin/`, `hotspot/`, `api/`: nenhum.
+- CDN externo em `admin/`, `hotspot/`, `api/` e `superadmin/`: nenhum.
 - Segredos no diff: nenhum (valores de teste ficaram apenas em `/tmp`, fora do repositório).
 - `bash scripts/verificar_pre_deploy.sh`: OK.
-- Observação já registrada na Sprint 9: `superadmin/` ainda usa Bootstrap via CDN (fora do
-  escopo e da verificação do plano).
 
 ---
 
@@ -128,3 +129,37 @@ Pendências após o merge:
 - [ ] 13. Criar estabelecimento + location de teste, gerar pacote com `api.megatecnologias.com`, testar sync de lead e visita.
 - [ ] 14. GitHub Actions verde no commit da `main`.
 - [ ] 15. Segundo push na `main` → deploy repete sem recriar tabela, sem resetar superadmin e sem erro.
+
+---
+
+## 7. Pendências resolvidas nesta rodada
+
+1. **Super Admin sem CDN/framework:** `superadmin/login.php`, `novo.php`, `editar.php` e
+   `index.php` não carregam mais Bootstrap 5 nem Bootstrap Icons. O estilo vem de
+   `superadmin/assets/superadmin.css` (CSS puro, versionado). Campos, ids, endpoints e
+   comportamentos de JS foram mantidos; o visual segue o tema escuro já usado no painel.
+2. **Troca de senha no primeiro login:** migration `013_superadmins_must_change_password.sql`
+   adiciona `must_change_password TINYINT(1) NOT NULL DEFAULT 0`.
+   - O seed do runner insere o superadmin inicial com `must_change_password = 1`.
+   - `superlogin.php` devolve/armazena a marca na sessão; `superadmin/auth.php` redireciona
+     para `superadmin/trocar_senha.php` enquanto a marca estiver ativa.
+   - `api/v1/superadmin_password.php` exige sessão + CSRF, confere a senha atual, grava a nova
+     com `password_hash()`, zera a marca e registra `superadmin_password_change` em
+     `audit_logs`.
+   - O link "Alterar senha" no painel permite trocar a senha a qualquer momento.
+3. **Migrations posteriores ao baseline:** o motor agora marca apenas `001`..`012` no primeiro
+   run e executa `013+` normalmente. Isso corrige o caso de uma migration nova ser registrada
+   sem ser aplicada em banco vazio/legado.
+
+Testes executados após as mudanças (PHP 8.3 + MySQL 8.0 em container):
+- `php -l` em todos os PHP: OK.
+- Banco vazio → `000` + `013` aplicadas, `001`..`012` marcadas, superadmin com
+  `must_change_password = 1`.
+- Migration `013` reaplicada por engano não ocorre (checksum/pendências).
+- `superadmin_password.php`: sem sessão 401, sem CSRF 403, senha atual errada 401, troca válida
+  200, `must_change_password` → 0 e linha em `audit_logs`.
+- Login do superadmin marca a sessão; `auth.php` redireciona ao painel de troca; após a troca
+  o painel abre.
+- Páginas `index.php`, `novo.php`, `editar.php?id=1`, `trocar_senha.php` e `login.php`
+  renderizam HTTP 200 com sessão válida; CSS local responde `text/css`; nenhum CDN no HTML.
+- Nenhum `cdn.jsdelivr`, `unpkg` ou `cdnjs` em `superadmin/`.

@@ -101,6 +101,11 @@
 - [ ] **10.9** Configuração única no hPanel (subdomínios, banco, `.megahotspot.env`, cron 1 min, Git na `main`) — Emanuel
 - [ ] **10.10** Testes em produção (§7 do plano, itens 9–15) após merge na `main`
 
+### Pendências resolvidas (10.11–10.13)
+- [x] **10.11** Remover Bootstrap/Bootstrap Icons via CDN do `superadmin/` — CSS local em `superadmin/assets/superadmin.css`, sem framework
+- [x] **10.12** Troca de senha no primeiro login — migration `013_superadmins_must_change_password.sql`, `must_change_password`, `superadmin/trocar_senha.php`, `api/v1/superadmin_password.php` e audit log
+- [x] **10.13** Motor de migrations executa `013+` após o baseline (não marca sem executar) e docs/README/schema atualizados
+
 ---
 
 ## Já prontos (não tocar)

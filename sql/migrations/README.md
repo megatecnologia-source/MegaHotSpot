@@ -17,9 +17,10 @@ revisadas contra esse baseline. Decisão tomada lendo os arquivos reais:
 - Para não executá-las duas vezes, o motor (`scripts/migrate.php`) faz o **baseline marcado**:
   na primeira execução (tabela `schema_migrations` vazia), ele aplica `000` e registra
   `001`..`012` como já aplicadas, com o checksum SHA-256 de cada arquivo.
-  - Em banco vazio: `000` cria tudo e `001`..`012` são marcadas.
-  - Em banco legado já no schema final (Sprint 8): `000` não altera nada (`IF NOT EXISTS`) e
-    `001`..`012` são marcadas.
+  - Em banco vazio: `000` cria tudo, `001`..`012` são marcadas e as migrations
+    posteriores (ex.: `013`) são executadas em seguida.
+  - Em banco legado já no schema final (Sprint 8): `000` não altera nada (`IF NOT EXISTS`),
+    `001`..`012` são marcadas e as posteriores (`013+`) são executadas.
   - Em banco legado em versão anterior (Sprint 7 ou anterior): o motor **para com erro** e
     pede atualização manual (ver seção "Banco existente antigo" abaixo), para não pular
     migrations necessárias.
@@ -42,10 +43,14 @@ falha se algum tiver sido alterado.
   php scripts/migrate.php            # aplica as pendentes
   ```
 
-`000` e `schema.sql` devem permanecer equivalentes. Se o schema mudar em uma sprint futura,
-crie uma migration nova; não edite `000` nem `schema.sql` depois que já houver banco em
-produção com checksum registrado (a alteração de `schema.sql` muda o hash geral e dispara o
-runner, mas o checksum de `000` é verificado contra o arquivo `000_schema_inicial.sql`).
+`000` reflete o schema consolidado ao final da Sprint 8 (o baseline da Sprint 10). Mudanças
+posteriores entram como migrations novas (`013`, `014`, ...) e são executadas normalmente sobre
+o baseline. Não edite `000` nem `001`..`012` depois que houver banco em produção com checksum
+registrado: o motor compara o checksum e falha se algum arquivo já aplicado for alterado.
+
+> `sql/schema.sql` também representa o baseline da Sprint 8. Para instalações novas em dev,
+> prefira `php scripts/migrate.php` (aplica o baseline e todas as migrations posteriores) em vez
+> de importar `sql/schema.sql` diretamente.
 
 ## Banco existente antigo (Sprint 7 ou anterior)
 
@@ -84,3 +89,4 @@ php scripts/migrate.php
 11. `010_leads_campos_modelo.sql` — `instagram`, `data_nascimento`, `genero`
 12. `011_locations.sql` — Unidades independentes (`locations`) e backfill
 13. `012_visits.sql` — Tabela de visitas (`visits`)
+14. `013_superadmins_must_change_password.sql` — Coluna `must_change_password` (troca obrigatória no primeiro login)

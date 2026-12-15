@@ -1,6 +1,6 @@
 # SPEC — Mega Hotspot SaaS
 **Metodologia:** Specification-Driven Development (SDD)  
-**Versão:** 1.3 — Sprint 10 (Deploy automático)  
+**Versão:** 1.4 — Sprint 10 (Deploy automático + pendências resolvidas)  
 **Data:** 2026-12-14  
 
 ---
@@ -615,5 +615,18 @@ Na mesma pasta do `.megahotspot.env`: `.megahotspot-deploy-state.json`,
 - Seed nunca recria nem reseta senha de superadmin existente.
 - Sem endpoint web de deploy; sem segredo no repositório, nos docs ou nos logs.
 - Guia operacional: `docs/deploy-automatico.md`.
+
+### 10.6 Pendências resolvidas
+
+- **Sem CDN no Super Admin:** `superadmin/login.php`, `novo.php`, `editar.php` e `index.php` não
+  carregam Bootstrap nem Bootstrap Icons; usam `superadmin/assets/superadmin.css` (CSS puro,
+  local). Nenhum framework ou CDN externo no painel.
+- **Troca de senha no primeiro login:** migration `013_superadmins_must_change_password.sql`
+  adiciona `must_change_password`. O seed do runner cria o superadmin inicial com a marca em 1;
+  `superadmin/auth.php` redireciona para `superadmin/trocar_senha.php`, que valida a senha atual,
+  grava a nova e registra `superadmin_password_change` em `audit_logs`. A troca também fica
+  disponível a qualquer momento no link "Alterar senha".
+- Migrations posteriores ao baseline (`013+`) são executadas após a marcação de `001`..`012`,
+  nunca marcadas sem execução.
 
 

@@ -279,10 +279,12 @@ function deploy_seed_superadmin(PDO $pdo, callable $log): bool
     $pass  = (string) getenv('SUPERADMIN_PASSWORD');
     $hash  = password_hash($pass, PASSWORD_DEFAULT);
 
-    $stmt = $pdo->prepare("INSERT INTO `superadmins` (`email`, `password_hash`) VALUES (?, ?)");
+    $stmt = $pdo->prepare(
+        "INSERT INTO `superadmins` (`email`, `password_hash`, `must_change_password`) VALUES (?, ?, 1)"
+    );
     $stmt->execute([$email, $hash]);
 
-    $log('Superadmin inicial criado (' . $email . '). Senha inicial vem de SUPERADMIN_PASSWORD; troque após o primeiro login.');
+    $log('Superadmin inicial criado (' . $email . '). A senha inicial vem de SUPERADMIN_PASSWORD e deve ser trocada no primeiro login.');
     return true;
 }
 

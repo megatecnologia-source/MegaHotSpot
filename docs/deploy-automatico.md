@@ -37,6 +37,8 @@ Arquivos envolvidos:
 | `sql/migrations/000_schema_inicial.sql` | Baseline idempotente do schema final |
 | `.github/workflows/deploy-check.yml` | Health check externo pós-push na `main` |
 | `api/v1/health.php` + `api/v1/.htaccess` | `GET /api/v1/health` |
+| `api/v1/superadmin_password.php` + `superadmin/trocar_senha.php` | Troca de senha (obrigatória no primeiro login) |
+| `superadmin/assets/superadmin.css` | CSS local do Super Admin, sem CDN/framework |
 | `config/app.php`, `config/env.php` | Bases configuráveis + carregamento do `.megahotspot.env` |
 
 ### Onde ficam os arquivos de controle (fora de `public_html/`)
@@ -83,7 +85,8 @@ Tudo fica na mesma pasta do `.megahotspot.env` (em produção, normalmente `/hom
    - Gerar `APP_ENCRYPTION_KEY` com `openssl rand -base64 32` e `CRON_TOKEN` com
      `openssl rand -hex 32`, fora do repositório.
    - `SUPERADMIN_EMAIL` / `SUPERADMIN_PASSWORD` são usados **só uma vez**, se a tabela
-     `superadmins` estiver vazia. Troque a senha após o primeiro login.
+     `superadmins` estiver vazia. O primeiro login é obrigado a definir uma senha nova antes de
+     abrir o painel.
 
 4. **Cron** — hPanel → **Avançado → Cron Jobs** → novo cron **a cada 1 minuto**
    - Use o comando que a tela do hPanel indicar (caminho do PHP e da pasta variam por conta).
@@ -191,6 +194,6 @@ php scripts/migrate.php --status
   partir do GitHub: por isso a configuração única da seção 2 é manual.
 - O caminho do PHP/pasta e o intervalo mínimo do cron dependem da conta e só podem ser
   confirmados no hPanel.
-- O schema atual não possui coluna de "trocar senha no primeiro login" para superadmin: o seed
-  cria o usuário com a senha de `SUPERADMIN_PASSWORD` e registra no log o aviso para trocá-la
-  após o primeiro acesso.
+- O superadmin criado pelo seed fica com `must_change_password = 1`: o primeiro login redireciona
+  para `superadmin/trocar_senha.php` e só libera o painel depois de definir a senha nova. A troca
+  também pode ser feita a qualquer momento pelo link "Alterar senha".
