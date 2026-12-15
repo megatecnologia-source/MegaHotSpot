@@ -24,13 +24,14 @@ if (empty($email) || empty($password)) {
 
 try {
     $pdo = DB::getInstance();
-    $stmt = $pdo->prepare("SELECT id, password_hash FROM estabelecimentos WHERE email_login = :email LIMIT 1");
+    $stmt = $pdo->prepare("SELECT id, email_login, password_hash FROM estabelecimentos WHERE email_login = :email LIMIT 1");
     $stmt->execute([':email' => $email]);
     $estabelecimento = $stmt->fetch();
 
     if ($estabelecimento && password_verify($password, $estabelecimento['password_hash'])) {
         // Sucesso na verificação de senha
         $_SESSION['estabelecimento_id'] = $estabelecimento['id'];
+        $_SESSION['admin_email'] = (string) $estabelecimento['email_login'];
 
         // Regenera a sessão para evitar fixação de sessão (Security Best Practice)
         session_regenerate_id(true);

@@ -15,7 +15,7 @@
     <form name="sendin" action="$(link-login-only)" method="post" style="display:none">
         <input type="hidden" name="username" id="h-username" />
         <input type="hidden" name="password" id="h-password" />
-        <input type="hidden" name="dst" value="$(link-orig)" />
+        <input type="hidden" name="dst" id="h-dst" value="$(link-orig)" />
         <input type="hidden" name="popup" value="false" />
     </form>
     <script src="md5.js"></script>
@@ -290,16 +290,33 @@
         document.querySelector('[data-tab="novo"]').click();
     }
 
-    function fazerLoginMikroTik(cpf, senha) {
-        cpf = apenasNumeros(cpf);
+    function urlRedirecionamentoValida(url) {
+        if (!url || typeof url !== 'string') return '';
+        try {
+            const parsed = new URL(url);
+            if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+            return parsed.href;
+        } catch (e) {
+            return '';
+        }
+    }
+
+    function fazerLoginMikroTik(username, senha, redirectUrl) {
+        username = String(username || '').trim();
+        if (!username) return;
+        const destino = urlRedirecionamentoValida(redirectUrl) || '$(link-orig)';
         const chapId = '$(chap-id)';
         if (chapId && chapId !== '$(chap-id)') {
-            document.getElementById('h-username').value = cpf;
+            document.getElementById('h-username').value = username;
             document.getElementById('h-password').value = hexMD5(chapId + senha + '$(chap-challenge)');
+            const dstEl = document.getElementById('h-dst');
+            if (dstEl) dstEl.value = destino;
             document.sendin.submit();
         } else if (chapId && typeof hexMD5 === 'function' && document.sendin) {
-            document.getElementById('h-username').value = cpf;
+            document.getElementById('h-username').value = username;
             document.getElementById('h-password').value = hexMD5(chapId + senha + '$(chap-challenge)');
+            const dstEl = document.getElementById('h-dst');
+            if (dstEl) dstEl.value = destino;
             document.sendin.submit();
         } else {
             const f = document.createElement('form');
@@ -310,9 +327,9 @@
                 i.type = 'hidden'; i.name = name; i.value = val;
                 f.appendChild(i);
             };
-            addInput('username', cpf);
+            addInput('username', username);
             addInput('password', senha);
-            addInput('dst', '$(link-orig)');
+            addInput('dst', destino);
             document.body.appendChild(f);
             f.submit();
         }
@@ -345,11 +362,11 @@
         return await res.json();
     }
 
-    async function aguardarSyncELogar(cpfLimpo, senha4, cpfHash, btn) {
+    async function aguardarSyncELogar(username, senha4, cpfHash, btn, redirectUrl) {
         const maxMs = 35000;
         const intervalMs = 3000;
         const inicio = Date.now();
-        pendingSyncContext = { cpfLimpo, senha4, cpfHash, btn };
+        pendingSyncContext = { username, senha4, cpfHash, btn, redirectUrl };
 
         while ((Date.now() - inicio) <= maxMs) {
             const decorrido = Math.floor((Date.now() - inicio) / 1000);
@@ -358,7 +375,7 @@
                 const st = await consultarSyncStatus(cpfHash);
                 if (st.status === 'synced') {
                     showAlert('Acesso liberado! Conectando...', 'info');
-                    fazerLoginMikroTik(cpfLimpo, senha4);
+                    fazerLoginMikroTik(st.username || username, senha4, st.redirect_url || redirectUrl);
                     return;
                 }
                 if (st.status === 'error') {
@@ -403,14 +420,16 @@
             }
 
             if (check.eligible) {
+                const loginUsername = check.username || saved.username || saved.cpf;
                 showAlert('Dispositivo reconhecido! Reconectando automaticamente...', 'info');
+                saveLocalCreds({ ...saved, username: loginUsername });
                 await registrarVisita({
                     cpf_hash: saved.cpf_hash,
                     mac: macAtual,
                     ip: '$(ip)',
                     source: 'return'
                 });
-                fazerLoginMikroTik(saved.cpf, saved.senha4);
+                fazerLoginMikroTik(loginUsername, saved.senha4, check.redirect_url || '');
             }
         } catch (err) {
             // fallback silencioso para login manual
@@ -483,18 +502,18 @@
 
     document.getElementById('btn-retry-sync').addEventListener('click', async () => {
         if (!pendingSyncContext) return;
-        const { cpfLimpo, senha4, cpfHash, btn } = pendingSyncContext;
+        const { username, senha4, cpfHash, btn, redirectUrl } = pendingSyncContext;
         hideAlert();
         setLoading(btn, true);
         try {
             const st = await consultarSyncStatus(cpfHash);
             if (st.status === 'synced') {
-                fazerLoginMikroTik(cpfLimpo, senha4);
+                fazerLoginMikroTik(st.username || username, senha4, st.redirect_url || redirectUrl);
                 return;
             }
         } catch (err) { /* fallback abaixo */ }
         // Caso já tenha sido criado, tenta liberar no MikroTik ou reiniciar polling
-        await aguardarSyncELogar(cpfLimpo, senha4, cpfHash, btn);
+        await aguardarSyncELogar(username, senha4, cpfHash, btn, redirectUrl);
     });
 
     // Submissão: Novo Cadastro / Recadastro
@@ -556,8 +575,12 @@
                 return;
             }
 
+            const loginUsername = String(data.username || cpfLimpo);
+            const loginRedirectUrl = data.redirect_url || '';
+
             saveLocalCreds({
                 cpf: cpfLimpo,
+                username: loginUsername,
                 senha4,
                 cpf_hash: data.cpf_hash,
                 nome,
@@ -572,11 +595,11 @@
 
             if (data.hotspot_user_created) {
                 showAlert('Cadastro confirmado! Conectando...', 'info');
-                fazerLoginMikroTik(cpfLimpo, senha4);
+                fazerLoginMikroTik(loginUsername, senha4, loginRedirectUrl);
                 return;
             }
 
-            await aguardarSyncELogar(cpfLimpo, senha4, data.cpf_hash, btn);
+            await aguardarSyncELogar(loginUsername, senha4, data.cpf_hash, btn, loginRedirectUrl);
         } catch (err) {
             setLoading(btn, false);
             showAlert('Falha de comunicação com o servidor. Toque para tentar novamente.');
@@ -595,6 +618,11 @@
         if (!/^\d{4}$/.test(senha)) { showAlert('A senha deve ter 4 dígitos.'); return; }
 
         const cpfLimpo = apenasNumeros(cpf);
+        const savedCreds = getLocalCreds();
+        let loginUsername = (savedCreds && savedCreds.cpf === cpfLimpo && savedCreds.username)
+            ? String(savedCreds.username)
+            : cpfLimpo;
+        let loginRedirectUrl = '';
         setLoading(btn, true);
 
         try {
@@ -615,7 +643,15 @@
                     return;
                 }
                 if (check.known) {
-                    saveLocalCreds({ ...(getLocalCreds() || {}), cpf: cpfLimpo, senha4: senha, cpf_hash: check.cpf_hash });
+                    loginUsername = check.username || loginUsername;
+                    loginRedirectUrl = check.redirect_url || '';
+                    saveLocalCreds({
+                        ...(savedCreds || {}),
+                        cpf: cpfLimpo,
+                        username: loginUsername,
+                        senha4: senha,
+                        cpf_hash: check.cpf_hash
+                    });
                     await registrarVisita({
                         cpf_hash: check.cpf_hash,
                         mac: '$(mac)',
@@ -628,7 +664,7 @@
             // graceful: prossegue com autenticação direta no MikroTik
         }
 
-        fazerLoginMikroTik(cpfLimpo, senha);
+        fazerLoginMikroTik(loginUsername, senha, loginRedirectUrl);
     });
 
     document.addEventListener('DOMContentLoaded', initUI);

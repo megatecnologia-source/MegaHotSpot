@@ -1,0 +1,57 @@
+MEGA HOTSPOT — INSTALACAO RAPIDA NO MIKROTIK (RouterOS 7+)
+============================================================
+
+1) PORTAL CAPTIVO
+   - Envie a pasta "hotspot/" do ZIP para dentro da pasta "flash/" do Files,
+     ficando em flash/hotspot (subir na raiz sem flash/hotspot abre a pagina
+     padrao do MikroTik).
+   - No profile do hotspot, aponte html-directory=flash/hotspot.
+   - Cuidado: /ip hotspot setup pode sobrescrever flash/hotspot,
+     Walled Garden e user profile. Confira tudo depois de usar o assistente.
+
+2) DNS
+   - O DNS do MikroTik nao pode apontar para ele mesmo (loop).
+   - Use DNS externo (ex.: AdGuard) e allow-remote-requests=yes.
+   - Confira com: /ip dns print
+
+3) WALLED GARDEN (obrigatorio para o portal chamar a API antes do login)
+   /ip hotspot walled-garden ip
+   add dst-host=api.megatecnologias.com protocol=tcp dst-port=443 action=accept \
+       comment="Mega Hotspot API"
+   - A regra deve valer para o servidor do hotspot (server=<nome> se houver mais de um).
+   - Evite regra por IP fixo: o IP da hospedagem pode mudar.
+
+4) SCRIPT DE SYNC (pull/CGNAT)
+   - Abra System > Scripts > [+]
+   - Name: mega-hotspot-sync
+   - Policy: marcar read, write, test (sem write nao cria usuario)
+   - Dont Require Permissions: deixar no (padrao) quando o dono do script tem
+     as policies acima; use yes apenas se o dono/executor nao tiver essas policies
+   - Cole o conteudo de mikrotik/mega-hotspot-sync.rsc
+   - Substitua SUBSTITUIR_PELO_TOKEN_DA_UNIDADE pelo Token da Unidade
+     exibido no Super-Admin (Editar cliente > Unidade > Token da Unidade).
+   - Nao precisa de ftp nem keep-result: o script usa fetch output=user as-value,
+     mantendo a resposta em memoria, sem arquivo temporario.
+
+5) SCHEDULER (30s)
+   /system scheduler add name=mega-hotspot-sync interval=30s \
+       on-event=mega-hotspot-sync policy=read,write,test \
+       comment="Mega Hotspot - Sync Pull"
+
+6) PROFILE DO HOTSPOT
+   Confira o profile do hotspot (ex.: hotspot-guest) com rate-limit,
+   shared-users=1 e session-timeout conforme o plano do cliente.
+
+7) TESTE MANUAL E LOGS
+   - Rode: /system script run mega-hotspot-sync
+   - Veja o log filtrado: /log print where topics~"script"
+   - NUNCA cole log de system,info: a criacao/alteracao do script pode
+     imprimir o source completo, incluindo o token.
+   - Em CGNAT, o botao "Testar MikroTik" do painel falha por desenho;
+     o caminho e o pull por este script.
+
+8) ACEITE PRE-LOGIN
+   - Aparelho sem login, dados moveis desligados, Wi-Fi do hotspot conectado.
+   - Abra https://api.megatecnologias.com/api/v1/health
+   - Deve responder {"status":"ok"}.
+   - Depois faca o cadastro completo e confirme que a navegacao e liberada.

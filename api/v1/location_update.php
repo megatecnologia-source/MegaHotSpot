@@ -62,6 +62,17 @@ try {
         ':profile'  => trim((string) ($input['mikrotik_profile'] ?? 'hotspot-guest')) ?: 'hotspot-guest',
     ];
 
+    if (array_key_exists('redirect_url', $input)) {
+        $redirectUrl = parse_redirect_url((string) $input['redirect_url']);
+        if ($redirectUrl === false) {
+            http_response_code(400);
+            echo json_encode(["status" => "error", "message" => "URL de redirecionamento inválida. Use apenas http:// ou https://."]);
+            exit;
+        }
+        $sql .= ", redirect_url = :redirect_url";
+        $params[':redirect_url'] = $redirectUrl;
+    }
+
     $mkPassPlain = (string) ($input['mikrotik_api_pass'] ?? '');
     if ($mkPassPlain !== '') {
         $sql .= ", mikrotik_api_pass_encrypted = :api_pass_enc";

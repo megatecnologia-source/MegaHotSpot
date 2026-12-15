@@ -90,3 +90,4 @@ php scripts/migrate.php
 12. `011_locations.sql` — Unidades independentes (`locations`) e backfill
 13. `012_visits.sql` — Tabela de visitas (`visits`)
 14. `013_superadmins_must_change_password.sql` — Coluna `must_change_password` (troca obrigatória no primeiro login)
+15. `014_sprint11_username_redirect.sql` — Coluna `leads.hotspot_username` (username nome+4 dígitos), `locations.redirect_url` (redirecionamento pós-login) e ajuste de largura de `leads.cpf` para o CPF mascarado completo

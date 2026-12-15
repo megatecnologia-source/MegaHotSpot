@@ -331,26 +331,32 @@ try {
 **Onde configurar:** WinBox → System → Scripts → `[+]`  
 **Nome do script:** `mega-hotspot-sync`
 
+> **Atualizado na Sprint 11:** usar `output=user as-value` sem `keep-result`/arquivo temporário,
+> policies `read,write,test` (sem `ftp`), `Dont Require Permissions: no`, e o arquivo oficial do
+> pacote é `docs/mikrotik/mega-hotspot-sync.rsc` (incluído no ZIP da unidade).
+
 Este script deve ser cadastrado em **cada MikroTik de cliente**. Substitua os dois valores marcados.
 
 ```routeros
 # ============================================================
-# MEGA HOTSPOT SYNC — Script de Sincronização Pull
+# MEGA HOTSPOT SYNC — Script de Sincronizacao Pull (RouterOS 7+)
 # Configurar via: System > Scripts > [+]
 # Nome: mega-hotspot-sync
+# Policy: read,write,test
+# Dont Require Permissions: no (default; nao e necessario com as policies acima)
+# Sem ftp e sem arquivo temporario: fetch output=user as-value
 # ============================================================
 
 :local apiBase "https://api.megatecnologias.com/api/v1"
-:local clienteToken "SUBSTITUIR_PELO_TOKEN_UUID_DO_CLIENTE"
+:local clienteToken "SUBSTITUIR_PELO_TOKEN_DA_UNIDADE"
 
-# --- 1. Buscar usuários pendentes ---
+# --- 1. Buscar usuarios pendentes (corpo em memoria, sem arquivo) ---
 :local resPendentes [/tool fetch check-certificate=no \
     url=($apiBase . "/pending_users.php") \
     http-method=get \
     http-header-field="X-Auth-Token: $clienteToken" \
     output=user \
-    as-value \
-    keep-result=yes]
+    as-value]
 
 :if (($resPendentes->"status") != "finished") do={
     :log warning "MegaSync: Falha ao buscar pendentes. Abortando."
@@ -358,12 +364,10 @@ Este script deve ser cadastrado em **cada MikroTik de cliente**. Substitua os do
 }
 
 :local bodyPendentes ($resPendentes->"data")
-
-# Deserializa JSON (RouterOS 7+)
 :local parsed [:deserialize value=$bodyPendentes from=json]
 
 :if ([:typeof $parsed] = "nothing") do={
-    :log warning "MegaSync: Resposta inválida da API."
+    :log warning "MegaSync: Resposta invalida da API."
     :error "invalid json"
 }
 
@@ -377,51 +381,62 @@ Este script deve ser cadastrado em **cada MikroTik de cliente**. Substitua os do
 :local total [:len $usuarios]
 
 :if ($total = 0) do={
-    :log info "MegaSync: Nenhum usuário pendente."
-    :error "no pending"
-}
+    :log debug "MegaSync: Nenhum usuario pendente."
+} else={
+    :log info ("MegaSync: Processando " . $total . " usuario(s) pendente(s).")
 
-:log info ("MegaSync: Processando " . $total . " usuário(s) pendente(s).")
+    # --- 2. Criar ou atualizar usuarios no hotspot ---
+    :local confirmados ""
+    :local separador ""
 
-# --- 2. Criar ou atualizar usuários no hotspot ---
-:local confirmados ""
-:local separador ""
+    :foreach u in=$usuarios do={
+        :local uname ($u->"username")
+        :local upass ($u->"password")
+        :local uprof ($u->"profile")
 
-:foreach u in=$usuarios do={
-    :local uname ($u->"username")
-    :local upass  ($u->"password")
-    :local uprof  ($u->"profile")
+        :local existe [/ip hotspot user find name=$uname]
+        :if ([:len $existe] > 0) do={
+            /ip hotspot user set [find name=$uname] password=$upass profile=$uprof
+            :log info ("MegaSync: Atualizado usuario " . $uname)
+        } else={
+            /ip hotspot user add name=$uname password=$upass profile=$uprof \
+                comment="Mega Hotspot Sync"
+            :log info ("MegaSync: Criado usuario " . $uname)
+        }
 
-    # Verificar se usuário já existe
-    :local existe [/ip hotspot user find name=$uname]
-
-    :if ([:len $existe] > 0) do={
-        # Atualiza senha
-        /ip hotspot user set [find name=$uname] password=$upass profile=$uprof
-        :log info ("MegaSync: Atualizado usuario " . $uname)
-    } else={
-        # Cria novo
-        /ip hotspot user add name=$uname password=$upass profile=$uprof \
-            comment="Mega Hotspot Sync"
-        :log info ("MegaSync: Criado usuario " . $uname)
+        :set confirmados ($confirmados . $separador . "\"" . $uname . "\"")
+        :set separador ","
     }
 
-    # Acumula para confirmar em batch
-    :set confirmados ($confirmados . $separador . "\"" . $uname . "\"")
-    :set separador ","
+    # --- 3. Confirmar sincronizacao no servidor central ---
+    :local bodyConfirm ("{\"usernames\":[" . $confirmados . "]}")
+    :local resConf [/tool fetch check-certificate=no \
+        url=($apiBase . "/confirm_sync.php") \
+        http-method=post \
+        http-header-field="X-Auth-Token: $clienteToken\r\nContent-Type: application/json" \
+        http-data=$bodyConfirm \
+        output=user \
+        as-value]
+
+    :if (($resConf->"status") = "finished") do={
+        :local parsedConf [:deserialize value=($resConf->"data") from=json]
+        :local confirmadosResp 0
+        :local rejeitadosResp 0
+        :if ([:typeof $parsedConf] != "nothing") do={
+            :local updatedVal ($parsedConf->"updated")
+            :local rejectedVal ($parsedConf->"rejected")
+            :if ([:typeof $updatedVal] != "nothing") do={
+                :set confirmadosResp $updatedVal
+            }
+            :if ([:typeof $rejectedVal] != "nothing") do={
+                :set rejeitadosResp $rejectedVal
+            }
+        }
+        :log info ("MegaSync: Confirmados " . $confirmadosResp . " de " . $total . " usuario(s); rejeitados: " . $rejeitadosResp . ".")
+    } else={
+        :log warning "MegaSync: Falha ao confirmar sincronizacao no servidor."
+    }
 }
-
-# --- 3. Confirmar sincronização para o servidor central ---
-:local bodyConfirm ("{\"usernames\":[" . $confirmados . "]}")
-
-/tool fetch check-certificate=no \
-    url=($apiBase . "/confirm_sync.php") \
-    http-method=post \
-    http-header-field="X-Auth-Token: $clienteToken\r\nContent-Type: application/json" \
-    http-data=$bodyConfirm \
-    output=none
-
-:log info ("MegaSync: Confirmados " . $total . " usuario(s) no servidor.")
 ```
 
 ---
@@ -465,8 +480,8 @@ add name=mega-hotspot-sync \
 1. WinBox → System → Scripts → botão `[+]`
 2. **Name:** `mega-hotspot-sync`
 3. **Policy:** marcar `read`, `write`, `test`
-4. **Source:** copiar o script da seção correspondente em `docs/sprints/SPRINT_7_nat_cgnat.md`
-5. Substituir `SUBSTITUIR_PELO_TOKEN_UUID_DO_CLIENTE` pelo Token exibido no Super-Admin
+4. **Source:** copiar o script de `docs/mikrotik/mega-hotspot-sync.rsc` (incluído no ZIP da unidade)
+5. Substituir `SUBSTITUIR_PELO_TOKEN_DA_UNIDADE` pelo Token da Unidade exibido no Super-Admin
 6. Clicar **OK**
 
 ### 9.2 — Criar o Scheduler
@@ -485,9 +500,10 @@ No Terminal do WinBox:
 
 Verificar os logs:
 ```
-/log print where topics~"info"
-# Deve aparecer: "MegaSync: Nenhum usuário pendente." (se não houver leads)
-# Ou: "MegaSync: Criado usuario 52998224725"
+/log print where topics~"script"
+# Sem pendências: sem erro/warning (apenas debug)
+# Com pendência: "MegaSync: Criado usuario nome1234"
+# Confirmação: "MegaSync: Confirmados 1 de 1 usuario(s); rejeitados: 0."
 ```
 ```
 

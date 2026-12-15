@@ -151,6 +151,16 @@ try {
         $zip->addFile($localLogoPath, 'hotspot/' . $mikrotikLogoPath);
     }
 
+    $scriptTemplatePath = __DIR__ . '/../../docs/mikrotik/mega-hotspot-sync.rsc';
+    if (file_exists($scriptTemplatePath)) {
+        $zip->addFile($scriptTemplatePath, 'mikrotik/mega-hotspot-sync.rsc');
+    }
+
+    $instructionsPath = __DIR__ . '/../../docs/mikrotik/instrucoes-pacote.txt';
+    if (file_exists($instructionsPath)) {
+        $zip->addFile($instructionsPath, 'LEIA-ME.txt');
+    }
+
     $zip->close();
 
     $slugBase = $location ? ($est['nome'] . '-' . $location['nome']) : $est['nome'];

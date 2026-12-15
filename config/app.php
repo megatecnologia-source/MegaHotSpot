@@ -25,19 +25,98 @@ const REVALIDATION_MONTHS = 6;
 const MIN_LEAD_AGE_YEARS = 13;
 
 /**
- * Aplica cabeçalhos CORS restritos com base em ALLOWED_ORIGINS.
- * Requisições sem header Origin (ex.: portal no MikroTik / cURL) não recebem bloqueio CORS
- * e seguem autenticadas por X-Auth-Token.
+ * Lista de origens oficiais configuradas em ALLOWED_ORIGINS (painel/superadmin/API).
+ *
+ * @return string[]
+ */
+function allowed_cors_origins(): array
+{
+    $rawOrigins = trim((string) getenv('ALLOWED_ORIGINS'));
+    return array_values(array_filter(array_map('trim', explode(',', $rawOrigins))));
+}
+
+/**
+ * Retorna true somente para origem http:// + IPv4 privado (gateway do MikroTik do cliente).
+ * Aceita as faixas 10.0.0.0/8, 172.16.0.0/12 e 192.168.0.0/16, com porta opcional.
+ * Nunca aceita https, domínio público, caminho, credenciais ou IP não privado.
+ */
+function is_private_gateway_origin(?string $origin): bool
+{
+    $origin = trim((string) $origin);
+    if ($origin === '' || strlen($origin) > 100) {
+        return false;
+    }
+
+    if (!preg_match('#^http://(\d{1,3}(?:\.\d{1,3}){3})(?::(\d{1,5}))?$#i', $origin, $m)) {
+        return false;
+    }
+
+    if (isset($m[2]) && $m[2] !== '') {
+        $port = (int) $m[2];
+        if ($port < 1 || $port > 65535) {
+            return false;
+        }
+    }
+
+    $host = $m[1];
+    if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false) {
+        return false;
+    }
+
+    $ipLong = ip2long($host);
+    if ($ipLong === false) {
+        return false;
+    }
+
+    $ranges = [
+        [ip2long('10.0.0.0'), ip2long('10.255.255.255')],
+        [ip2long('172.16.0.0'), ip2long('172.31.255.255')],
+        [ip2long('192.168.0.0'), ip2long('192.168.255.255')],
+    ];
+    foreach ($ranges as [$start, $end]) {
+        if ($ipLong >= $start && $ipLong <= $end) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
+ * CORS estrito para painel/superadmin e endpoints autenticados: somente ALLOWED_ORIGINS.
+ * Requisições sem header Origin (ex.: cURL do MikroTik) não recebem bloqueio CORS.
  */
 function apply_cors_headers(string $methods = 'POST, OPTIONS', string $headers = 'Content-Type, X-Auth-Token'): void
 {
-    $rawOrigins = trim((string) getenv('ALLOWED_ORIGINS'));
-    $allowed    = array_values(array_filter(array_map('trim', explode(',', $rawOrigins))));
-    $origin     = trim((string) ($_SERVER['HTTP_ORIGIN'] ?? ''));
+    $allowed = allowed_cors_origins();
+    $origin  = trim((string) ($_SERVER['HTTP_ORIGIN'] ?? ''));
 
-    if ($origin !== '' && in_array($origin, $allowed, true)) {
-        header('Access-Control-Allow-Origin: ' . $origin);
+    if ($origin !== '') {
         header('Vary: Origin');
+        if (in_array($origin, $allowed, true)) {
+            header('Access-Control-Allow-Origin: ' . $origin);
+        }
+    }
+
+    header('Access-Control-Allow-Methods: ' . $methods);
+    header('Access-Control-Allow-Headers: ' . $headers);
+}
+
+/**
+ * CORS dos endpoints públicos chamados pelo portal captivo.
+ * Aceita origem http:// + IP privado (gateway MikroTik do cliente) ou origem oficial
+ * em ALLOWED_ORIGINS, refletindo exatamente a origem recebida. Sem credenciais.
+ */
+function apply_portal_cors_headers(string $methods = 'POST, OPTIONS', string $headers = 'Content-Type, X-Auth-Token'): void
+{
+    $allowed = allowed_cors_origins();
+    $origin  = trim((string) ($_SERVER['HTTP_ORIGIN'] ?? ''));
+
+    if ($origin !== '') {
+        header('Vary: Origin');
+        if (in_array($origin, $allowed, true) || is_private_gateway_origin($origin)) {
+            header('Access-Control-Allow-Origin: ' . $origin);
+        }
     }
 
     header('Access-Control-Allow-Methods: ' . $methods);
@@ -143,6 +222,197 @@ function is_valid_gender(?string $gender): bool
 }
 
 /**
+ * Valida URL de redirecionamento pós-login.
+ * Retorna null se vazia, false se inválida, ou a URL limpa (somente http/https).
+ */
+function parse_redirect_url(?string $value): string|false|null
+{
+    $url = trim((string) $value);
+    if ($url === '') {
+        return null;
+    }
+    if (strlen($url) > 500 || preg_match('/[\x00-\x1F\x7F\s]/', $url)) {
+        return false;
+    }
+
+    $parts = parse_url($url);
+    if (!is_array($parts) || empty($parts['scheme']) || empty($parts['host'])) {
+        return false;
+    }
+    $scheme = strtolower((string) $parts['scheme']);
+    if ($scheme !== 'http' && $scheme !== 'https') {
+        return false;
+    }
+    if (filter_var($url, FILTER_VALIDATE_URL) === false) {
+        return false;
+    }
+
+    return $url;
+}
+
+/**
+ * Normaliza o primeiro nome para o username do hotspot:
+ * minúsculas, sem acento, somente letras a-z. Fallback "cliente" se ficar vazio.
+ */
+function normalize_username_first_name(string $nome): string
+{
+    $trimmed = trim($nome);
+    $parts   = preg_split('/\s+/u', $trimmed) ?: [];
+    $first   = (string) ($parts[0] ?? '');
+
+    $map = [
+        'á' => 'a', 'à' => 'a', 'â' => 'a', 'ã' => 'a', 'ä' => 'a', 'å' => 'a',
+        'é' => 'e', 'è' => 'e', 'ê' => 'e', 'ë' => 'e',
+        'í' => 'i', 'ì' => 'i', 'î' => 'i', 'ï' => 'i',
+        'ó' => 'o', 'ò' => 'o', 'ô' => 'o', 'õ' => 'o', 'ö' => 'o',
+        'ú' => 'u', 'ù' => 'u', 'û' => 'u', 'ü' => 'u',
+        'ç' => 'c', 'ñ' => 'n', 'ý' => 'y', 'ÿ' => 'y',
+        'Á' => 'A', 'À' => 'A', 'Â' => 'A', 'Ã' => 'A', 'Ä' => 'A', 'Å' => 'A',
+        'É' => 'E', 'È' => 'E', 'Ê' => 'E', 'Ë' => 'E',
+        'Í' => 'I', 'Ì' => 'I', 'Î' => 'I', 'Ï' => 'I',
+        'Ó' => 'O', 'Ò' => 'O', 'Ô' => 'O', 'Õ' => 'O', 'Ö' => 'O',
+        'Ú' => 'U', 'Ù' => 'U', 'Û' => 'U', 'Ü' => 'U',
+        'Ç' => 'C', 'Ñ' => 'N', 'Ý' => 'Y', 'Ÿ' => 'Y',
+    ];
+    $ascii = strtr($first, $map);
+    if (function_exists('iconv')) {
+        $converted = @iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $ascii);
+        if (is_string($converted)) {
+            $ascii = $converted;
+        }
+    }
+    $letters = preg_replace('/[^a-z]/', '', strtolower($ascii)) ?? '';
+    if ($letters === '') {
+        $letters = 'cliente';
+    }
+    return substr($letters, 0, 40);
+}
+
+/**
+ * Gera username do hotspot: primeiro nome normalizado + 4 últimos dígitos do WhatsApp,
+ * com sufixo numérico sequencial (2, 3, ...) em caso de colisão na mesma unidade.
+ */
+function generate_hotspot_username(
+    PDO $pdo,
+    int $estabelecimentoId,
+    ?int $locationId,
+    string $nome,
+    string $whatsapp,
+    ?int $ignoreLeadId = null
+): string {
+    $digits = preg_replace('/\D/', '', $whatsapp) ?? '';
+    $last4  = substr($digits, -4);
+    if (strlen($last4) < 4) {
+        $last4 = str_pad($last4, 4, '0', STR_PAD_LEFT);
+    }
+    $base = normalize_username_first_name($nome) . $last4;
+
+    $sql    = "SELECT hotspot_username FROM leads WHERE estabelecimento_id = :estab";
+    $params = [':estab' => $estabelecimentoId];
+    if ($locationId !== null) {
+        $sql .= " AND location_id = :loc";
+        $params[':loc'] = $locationId;
+    } else {
+        $sql .= " AND location_id IS NULL";
+    }
+    if ($ignoreLeadId !== null && $ignoreLeadId > 0) {
+        $sql .= " AND id <> :ignore_id";
+        $params[':ignore_id'] = $ignoreLeadId;
+    }
+    $sql .= " AND hotspot_username IS NOT NULL AND hotspot_username <> ''";
+
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    $used = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $existingUsername) {
+        $used[strtolower((string) $existingUsername)] = true;
+    }
+
+    if (!isset($used[strtolower($base)])) {
+        return $base;
+    }
+
+    for ($i = 2; $i < 100000; $i++) {
+        $candidate = $base . $i;
+        if (!isset($used[strtolower($candidate)])) {
+            return $candidate;
+        }
+    }
+
+    return $base . bin2hex(random_bytes(3));
+}
+
+/**
+ * Username legado (leads já sincronizados antes da Sprint 11): CPF em texto claro?
+ * Nunca persiste o CPF no username; descriptografa apenas em memória para login de retorno.
+ */
+function legacy_lead_cpf_username(array $lead): ?string
+{
+    if (empty($lead['cpf_encrypted']) || !function_exists('decrypt_value')) {
+        return null;
+    }
+    try {
+        $decrypted = decrypt_value((string) $lead['cpf_encrypted']);
+    } catch (Throwable $e) {
+        return null;
+    }
+    $cpf = preg_replace('/\D/', '', (string) $decrypted) ?? '';
+    return strlen($cpf) === 11 ? $cpf : null;
+}
+
+/**
+ * Garante que um lead tenha hotspot_username persistido (gera e salva se ainda for legado).
+ */
+function ensure_lead_hotspot_username(PDO $pdo, array $lead): string
+{
+    $existing = trim((string) ($lead['hotspot_username'] ?? ''));
+    if ($existing !== '') {
+        return $existing;
+    }
+
+    $leadId  = (int) ($lead['id'] ?? 0);
+    $estabId = (int) ($lead['estabelecimento_id'] ?? 0);
+    $locId   = isset($lead['location_id']) && $lead['location_id'] !== null ? (int) $lead['location_id'] : null;
+    $username = generate_hotspot_username(
+        $pdo,
+        $estabId,
+        $locId,
+        (string) ($lead['nome'] ?? ''),
+        (string) ($lead['whatsapp'] ?? ''),
+        $leadId > 0 ? $leadId : null
+    );
+
+    if ($leadId > 0) {
+        $stmt = $pdo->prepare("
+            UPDATE leads SET hotspot_username = :username
+            WHERE id = :id AND (hotspot_username IS NULL OR hotspot_username = '')
+        ");
+        $stmt->execute([':username' => $username, ':id' => $leadId]);
+    }
+
+    return $username;
+}
+
+/**
+ * Resolve o username de login de um lead: novo username persistido; para lead antigo
+ * já sincronizado sem hotspot_username, usa o CPF legado em memória.
+ */
+function resolve_lead_login_username(PDO $pdo, array $lead): string
+{
+    $existing = trim((string) ($lead['hotspot_username'] ?? ''));
+    if ($existing !== '') {
+        return $existing;
+    }
+    if (($lead['mikrotik_sync_status'] ?? '') === 'synced') {
+        $legacy = legacy_lead_cpf_username($lead);
+        if ($legacy !== null) {
+            return $legacy;
+        }
+    }
+    return ensure_lead_hotspot_username($pdo, $lead);
+}
+
+/**
  * Verifica se o lead precisa de revalidação (> 6 meses desde a última atualização/cadastro).
  */
 function lead_needs_revalidation(?string $dataAtualizacao, ?string $dataCadastro): bool
@@ -178,7 +448,8 @@ function resolve_token_context(PDO $pdo, string $token): ?array
             l.mikrotik_api_user,
             l.mikrotik_api_pass_encrypted,
             '' AS mikrotik_api_pass,
-            l.mikrotik_profile
+            l.mikrotik_profile,
+            l.redirect_url
         FROM locations l
         INNER JOIN estabelecimentos e ON e.id = l.estabelecimento_id
         WHERE l.cliente_token = :token AND l.ativo = 1 AND e.ativo = 1
@@ -203,7 +474,8 @@ function resolve_token_context(PDO $pdo, string $token): ?array
             e.mikrotik_api_user,
             e.mikrotik_api_pass_encrypted,
             e.mikrotik_api_pass,
-            e.mikrotik_profile
+            e.mikrotik_profile,
+            NULL AS redirect_url
         FROM estabelecimentos e
         WHERE e.cliente_token = :token AND e.ativo = 1
         LIMIT 1

@@ -12,7 +12,7 @@ header('Content-Type: application/json');
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
 header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
-apply_cors_headers('POST, OPTIONS', 'Content-Type, X-Auth-Token');
+apply_portal_cors_headers('POST, OPTIONS', 'Content-Type, X-Auth-Token');
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(204);
@@ -133,21 +133,47 @@ try {
 
     // Verifica se já existe lead para determinar origem da visita (first vs recadastro)
     $stmtCheck = $pdo->prepare("
-        SELECT id FROM leads WHERE estabelecimento_id = :estab_id AND cpf_hash = :cpf_hash LIMIT 1
+        SELECT id, location_id, hotspot_username FROM leads
+        WHERE estabelecimento_id = :estab_id AND cpf_hash = :cpf_hash
+        LIMIT 1
     ");
     $stmtCheck->execute([':estab_id' => $estabelecimentoId, ':cpf_hash' => $cpfHash]);
     $existingLead = $stmtCheck->fetch();
     $visitSource  = $existingLead ? 'recadastro' : 'first';
 
+    $existingLocationId = ($existingLead && $existingLead['location_id'] !== null)
+        ? (int) $existingLead['location_id']
+        : null;
+    $sameLocation = $existingLead && ($existingLocationId === $locationId);
+
+    $hotspotUsername = ($existingLead && $sameLocation)
+        ? trim((string) ($existingLead['hotspot_username'] ?? ''))
+        : '';
+    if ($hotspotUsername === '') {
+        $hotspotUsername = generate_hotspot_username(
+            $pdo,
+            $estabelecimentoId,
+            $locationId,
+            $nome,
+            $whatsappDigits,
+            $existingLead ? (int) $existingLead['id'] : null
+        );
+    }
+
+    $redirectUrl = parse_redirect_url($ctx['redirect_url'] ?? null);
+    if ($redirectUrl === false) {
+        $redirectUrl = null;
+    }
+
     $pdo->beginTransaction();
 
     $upsertStmt = $pdo->prepare("
         INSERT INTO leads (
-            estabelecimento_id, location_id, cpf, cpf_encrypted, cpf_last4, cpf_hash,
+            estabelecimento_id, location_id, cpf, cpf_encrypted, cpf_last4, cpf_hash, hotspot_username,
             nome, whatsapp, email, instagram, data_nascimento, genero, mac_address,
             senha_hotspot, senha_hotspot_encrypted, mikrotik_sync_status, data_atualizacao
         ) VALUES (
-            :estab_id, :loc_id, :cpf_masked, :cpf_enc, :cpf_last4, :cpf_hash,
+            :estab_id, :loc_id, :cpf_masked, :cpf_enc, :cpf_last4, :cpf_hash, :hotspot_username,
             :nome, :whatsapp, :email, :instagram, :data_nascimento, :genero, :mac,
             NULL, :senha_enc, 'pending', NOW()
         )
@@ -156,6 +182,7 @@ try {
             cpf                     = VALUES(cpf),
             cpf_encrypted           = VALUES(cpf_encrypted),
             cpf_last4               = VALUES(cpf_last4),
+            hotspot_username        = VALUES(hotspot_username),
             nome                    = VALUES(nome),
             whatsapp                = VALUES(whatsapp),
             email                   = VALUES(email),
@@ -170,20 +197,21 @@ try {
     ");
 
     $upsertStmt->execute([
-        ':estab_id'        => $estabelecimentoId,
-        ':loc_id'          => $locationId,
-        ':cpf_masked'      => $cpfMasked,
-        ':cpf_enc'         => $cpfEncrypted,
-        ':cpf_last4'       => $cpfLast4,
-        ':cpf_hash'        => $cpfHash,
-        ':nome'            => $nome,
-        ':whatsapp'        => $whatsappDigits,
-        ':email'           => $emailDb,
-        ':instagram'       => $instagram,
-        ':data_nascimento' => $dataNascimento,
-        ':genero'          => $genero,
-        ':mac'             => $macDb,
-        ':senha_enc'       => $senhaEncrypted,
+        ':estab_id'         => $estabelecimentoId,
+        ':loc_id'           => $locationId,
+        ':cpf_masked'       => $cpfMasked,
+        ':cpf_enc'          => $cpfEncrypted,
+        ':cpf_last4'        => $cpfLast4,
+        ':cpf_hash'         => $cpfHash,
+        ':hotspot_username' => $hotspotUsername,
+        ':nome'             => $nome,
+        ':whatsapp'         => $whatsappDigits,
+        ':email'            => $emailDb,
+        ':instagram'        => $instagram,
+        ':data_nascimento'  => $dataNascimento,
+        ':genero'           => $genero,
+        ':mac'              => $macDb,
+        ':senha_enc'        => $senhaEncrypted,
     ]);
 
     if ($existingLead) {
@@ -247,7 +275,7 @@ try {
                 $ctx['mikrotik_api_user'],
                 $mkPass
             );
-            $result = $router->criarOuAtualizarUsuario($cpfLimpo, $senhaHotspot, $ctx['mikrotik_profile']);
+            $result = $router->criarOuAtualizarUsuario($hotspotUsername, $senhaHotspot, $ctx['mikrotik_profile']);
 
             if ($result['ok']) {
                 $hotspotCreated = true;
@@ -269,6 +297,8 @@ try {
         "sync_mode"            => $hotspotCreated ? "push" : "pull_pending",
         "lead_id"              => $leadId,
         "cpf_hash"             => $cpfHash,
+        "username"             => $hotspotUsername,
+        "redirect_url"         => $redirectUrl,
         "needs_revalidation"   => false,
     ]);
 } catch (Throwable $e) {

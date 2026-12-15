@@ -9,7 +9,7 @@ require_once __DIR__ . '/../../config/db.php';
 
 header('Content-Type: application/json');
 header('X-Content-Type-Options: nosniff');
-apply_cors_headers('POST, OPTIONS', 'Content-Type, X-Auth-Token');
+apply_portal_cors_headers('POST, OPTIONS', 'Content-Type, X-Auth-Token');
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(204);
@@ -49,8 +49,9 @@ try {
     $estabId    = (int) $ctx['estabelecimento_id'];
     $locationId = $ctx['location_id'] !== null ? (int) $ctx['location_id'] : null;
 
-    $leadId  = (int) ($input['lead_id'] ?? 0);
-    $cpfHash = strtolower(trim((string) ($input['cpf_hash'] ?? '')));
+    $leadId          = (int) ($input['lead_id'] ?? 0);
+    $hotspotUsername = trim((string) ($input['username'] ?? ''));
+    $cpfHash         = strtolower(trim((string) ($input['cpf_hash'] ?? '')));
     if ($cpfHash === '' && !empty($input['cpf'])) {
         $cpfHash = hash_cpf((string) $input['cpf']);
     }
@@ -62,6 +63,7 @@ try {
         exit;
     }
 
+    $lead = false;
     if ($leadId > 0) {
         $stmtLead = $pdo->prepare("
             SELECT id, data_cadastro, data_atualizacao
@@ -70,6 +72,40 @@ try {
             LIMIT 1
         ");
         $stmtLead->execute([':id' => $leadId, ':estab_id' => $estabId]);
+        $lead = $stmtLead->fetch();
+    } elseif ($hotspotUsername !== '') {
+        if ($locationId !== null) {
+            $stmtLead = $pdo->prepare("
+                SELECT id, data_cadastro, data_atualizacao
+                FROM leads
+                WHERE estabelecimento_id = :estab_id
+                  AND (location_id = :loc_id OR location_id IS NULL)
+                  AND hotspot_username = :username
+                LIMIT 1
+            ");
+            $stmtLead->execute([':estab_id' => $estabId, ':loc_id' => $locationId, ':username' => $hotspotUsername]);
+        } else {
+            $stmtLead = $pdo->prepare("
+                SELECT id, data_cadastro, data_atualizacao
+                FROM leads
+                WHERE estabelecimento_id = :estab_id AND hotspot_username = :username
+                LIMIT 1
+            ");
+            $stmtLead->execute([':estab_id' => $estabId, ':username' => $hotspotUsername]);
+        }
+        $lead = $stmtLead->fetch();
+
+        // Compatibilidade com leads legados já sincronizados com username = CPF (11 dígitos)
+        if (!$lead && preg_match('/^\d{11}$/', $hotspotUsername)) {
+            $stmtLegacy = $pdo->prepare("
+                SELECT id, data_cadastro, data_atualizacao
+                FROM leads
+                WHERE estabelecimento_id = :estab_id AND cpf_hash = :cpf_hash
+                LIMIT 1
+            ");
+            $stmtLegacy->execute([':estab_id' => $estabId, ':cpf_hash' => hash_cpf($hotspotUsername)]);
+            $lead = $stmtLegacy->fetch();
+        }
     } elseif (preg_match('/^[a-f0-9]{64}$/', $cpfHash)) {
         $stmtLead = $pdo->prepare("
             SELECT id, data_cadastro, data_atualizacao
@@ -78,13 +114,13 @@ try {
             LIMIT 1
         ");
         $stmtLead->execute([':estab_id' => $estabId, ':cpf_hash' => $cpfHash]);
+        $lead = $stmtLead->fetch();
     } else {
         http_response_code(400);
-        echo json_encode(["status" => "error", "message" => "Informe lead_id ou cpf_hash."]);
+        echo json_encode(["status" => "error", "message" => "Informe lead_id, username ou cpf_hash."]);
         exit;
     }
 
-    $lead = $stmtLead->fetch();
     if (!$lead) {
         http_response_code(404);
         echo json_encode(["status" => "error", "message" => "Lead não encontrado."]);

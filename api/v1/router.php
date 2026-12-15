@@ -22,9 +22,9 @@ class MikroTikRouter {
      * 
      * @return array ['ok' => bool, 'message' => string, 'action' => string]
      */
-    public function criarOuAtualizarUsuario(string $cpf, string $senha, string $profile): array {
+    public function criarOuAtualizarUsuario(string $username, string $senha, string $profile): array {
         // 1. Verificar se usuário já existe
-        $check = $this->request('GET', "/ip/hotspot/user?name=" . urlencode($cpf));
+        $check = $this->request('GET', "/ip/hotspot/user?name=" . urlencode($username));
         
         if (!$check['success']) {
             return [
@@ -50,7 +50,7 @@ class MikroTikRouter {
         } else {
             // 3. Usuário não existe: Criar novo
             $create = $this->request('PUT', "/ip/hotspot/user", [
-                'name'     => $cpf,
+                'name'     => $username,
                 'password' => $senha,
                 'profile'  => $profile
             ]);

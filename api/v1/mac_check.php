@@ -10,7 +10,7 @@ require_once __DIR__ . '/../../config/db.php';
 
 header('Content-Type: application/json');
 header('X-Content-Type-Options: nosniff');
-apply_cors_headers('POST, OPTIONS', 'Content-Type, X-Auth-Token');
+apply_portal_cors_headers('POST, OPTIONS', 'Content-Type, X-Auth-Token');
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(204);
@@ -60,7 +60,8 @@ try {
     $lead = null;
     if (preg_match('/^[a-f0-9]{64}$/', $cpfHash)) {
         $stmt = $pdo->prepare("
-            SELECT id, cpf_hash, data_cadastro, data_atualizacao, mikrotik_sync_status
+            SELECT id, estabelecimento_id, location_id, hotspot_username, nome, whatsapp,
+                   cpf_encrypted, cpf_hash, data_cadastro, data_atualizacao, mikrotik_sync_status
             FROM leads
             WHERE estabelecimento_id = :estab_id AND cpf_hash = :cpf_hash
             LIMIT 1
@@ -70,7 +71,8 @@ try {
     } elseif ($mac !== '') {
         if ($locationId !== null) {
             $stmt = $pdo->prepare("
-                SELECT id, cpf_hash, data_cadastro, data_atualizacao, mikrotik_sync_status
+                SELECT id, estabelecimento_id, location_id, hotspot_username, nome, whatsapp,
+                       cpf_encrypted, cpf_hash, data_cadastro, data_atualizacao, mikrotik_sync_status
                 FROM leads
                 WHERE estabelecimento_id = :estab_id
                   AND (location_id = :loc_id OR location_id IS NULL)
@@ -81,7 +83,8 @@ try {
             $stmt->execute([':estab_id' => $estabId, ':loc_id' => $locationId, ':mac' => $mac]);
         } else {
             $stmt = $pdo->prepare("
-                SELECT id, cpf_hash, data_cadastro, data_atualizacao, mikrotik_sync_status
+                SELECT id, estabelecimento_id, location_id, hotspot_username, nome, whatsapp,
+                       cpf_encrypted, cpf_hash, data_cadastro, data_atualizacao, mikrotik_sync_status
                 FROM leads
                 WHERE estabelecimento_id = :estab_id AND mac_address = :mac
                 ORDER BY COALESCE(data_atualizacao, data_cadastro) DESC
@@ -103,6 +106,11 @@ try {
     }
 
     $needsRevalidation = lead_needs_revalidation($lead['data_atualizacao'], $lead['data_cadastro']);
+    $loginUsername     = resolve_lead_login_username($pdo, $lead);
+    $redirectUrl       = parse_redirect_url($ctx['redirect_url'] ?? null);
+    if ($redirectUrl === false) {
+        $redirectUrl = null;
+    }
 
     echo json_encode([
         "status"               => "success",
@@ -112,6 +120,8 @@ try {
         "lead_id"              => (int) $lead['id'],
         "cpf_hash"             => $lead['cpf_hash'],
         "mikrotik_sync_status" => $lead['mikrotik_sync_status'],
+        "username"             => $loginUsername,
+        "redirect_url"         => $redirectUrl,
     ]);
 } catch (Throwable $e) {
     http_response_code(500);

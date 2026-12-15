@@ -244,6 +244,10 @@ $hasMkPass = !empty($est['mikrotik_api_pass_encrypted']) || !empty($est['mikroti
                     <label>Endereço</label>
                     <input type="text" name="endereco" value="<?= htmlspecialchars($loc['endereco'] ?? '') ?>">
                 </div>
+                <div class="field span-2">
+                    <label>URL de Redirecionamento Pós-login <span class="hint">(opcional; vazio = liberar direto)</span></label>
+                    <input type="url" name="redirect_url" placeholder="https://..." value="<?= htmlspecialchars($loc['redirect_url'] ?? '') ?>">
+                </div>
                 <div class="field">
                     <label>IP/Host MikroTik</label>
                     <input type="text" name="mikrotik_ip" value="<?= htmlspecialchars($loc['mikrotik_ip']) ?>">
@@ -290,6 +294,10 @@ $hasMkPass = !empty($est['mikrotik_api_pass_encrypted']) || !empty($est['mikroti
             <div class="field span-2">
                 <label>Endereço</label>
                 <input type="text" name="endereco" placeholder="Endereço">
+            </div>
+            <div class="field span-2">
+                <label>URL de Redirecionamento Pós-login <span class="hint">(opcional)</span></label>
+                <input type="url" name="redirect_url" placeholder="https://... (vazio = liberar direto)">
             </div>
             <div class="field">
                 <label>IP/Host MikroTik</label>

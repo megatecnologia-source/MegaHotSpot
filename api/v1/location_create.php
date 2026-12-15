@@ -50,14 +50,22 @@ try {
     $mkPassPlain = (string) ($input['mikrotik_api_pass'] ?? '');
     $mkPassEnc   = $mkPassPlain !== '' ? encrypt_value($mkPassPlain) : null;
     $mkProfile   = trim((string) ($input['mikrotik_profile'] ?? 'hotspot-guest')) ?: 'hotspot-guest';
+    $redirectUrl = parse_redirect_url(isset($input['redirect_url']) ? (string) $input['redirect_url'] : '');
+    if ($redirectUrl === false) {
+        http_response_code(400);
+        echo json_encode(["status" => "error", "message" => "URL de redirecionamento inválida. Use apenas http:// ou https://."]);
+        exit;
+    }
 
     $stmt = $pdo->prepare("
         INSERT INTO locations (
             estabelecimento_id, cliente_token, nome, tipo, endereco,
-            mikrotik_ip, mikrotik_port, mikrotik_api_user, mikrotik_api_pass_encrypted, mikrotik_profile
+            mikrotik_ip, mikrotik_port, mikrotik_api_user, mikrotik_api_pass_encrypted, mikrotik_profile,
+            redirect_url
         ) VALUES (
             :estab_id, :token, :nome, :tipo, :endereco,
-            :ip, :port, :api_user, :api_pass_enc, :profile
+            :ip, :port, :api_user, :api_pass_enc, :profile,
+            :redirect_url
         )
     ");
     $stmt->execute([
@@ -71,6 +79,7 @@ try {
         ':api_user'     => $mkUser,
         ':api_pass_enc' => $mkPassEnc,
         ':profile'      => $mkProfile,
+        ':redirect_url' => $redirectUrl,
     ]);
 
     $locationId = (int) $pdo->lastInsertId();

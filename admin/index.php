@@ -268,6 +268,17 @@ $stats['pendentes'] = (int) $stmt->fetchColumn();
             color: #fff;
         }
 
+        .btn-danger {
+            border-color: #ef4444;
+            color: #ef4444;
+        }
+
+        .btn-danger:hover {
+            background-color: #ef4444;
+            border-color: #ef4444;
+            color: #fff;
+        }
+
         .table-responsive {
             overflow-x: auto;
         }
@@ -451,6 +462,7 @@ $stats['pendentes'] = (int) $stmt->fetchColumn();
     </div>
 
     <script>
+    const CSRF_TOKEN = '<?= $_SESSION['csrf_token'] ?>';
     let paginaAtual = 1;
     let buscaTimer = null;
     let locationsCarregadas = false;
@@ -523,13 +535,22 @@ $stats['pendentes'] = (int) $stmt->fetchColumn();
                         <td>${visitasInfo}</td>
                         <td>${getSyncBadge(lead.mikrotik_sync_status)}</td>
                         <td style="text-align: right;">
-                            <a href="https://wa.me/${String(lead.whatsapp).replace(/\D/g, '')}" target="_blank" class="btn" style="font-size: 0.72rem; padding: 0.3rem 0.6rem;">
-                                WhatsApp
-                            </a>
+                            <div style="display: inline-flex; gap: 0.4rem; flex-wrap: wrap; justify-content: flex-end;">
+                                <a href="https://wa.me/${String(lead.whatsapp).replace(/\D/g, '')}" target="_blank" class="btn" style="font-size: 0.72rem; padding: 0.3rem 0.6rem;">
+                                    WhatsApp
+                                </a>
+                                <button type="button" class="btn btn-danger btn-delete-lead" data-id="${Number(lead.id)}" data-status="${escapeHTML(lead.mikrotik_sync_status)}" style="font-size: 0.72rem; padding: 0.3rem 0.6rem;">
+                                    Excluir
+                                </button>
+                            </div>
                         </td>
                     </tr>
                 `;
             }).join('');
+
+            lista.querySelectorAll('.btn-delete-lead').forEach(btn => {
+                btn.addEventListener('click', () => excluirLead(Number(btn.dataset.id), btn.dataset.status));
+            });
 
             const inicio = ((data.pagina - 1) * data.por_pagina) + 1;
             const fim    = Math.min(data.pagina * data.por_pagina, data.total);
@@ -564,6 +585,34 @@ $stats['pendentes'] = (int) $stmt->fetchColumn();
         const p = document.createElement('p');
         p.textContent = str ?? '';
         return p.innerHTML;
+    }
+
+    async function excluirLead(id, syncStatus) {
+        let msg = 'Excluir este lead? Esta ação não pode ser desfeita.';
+        if (syncStatus === 'synced') {
+            msg = 'Este lead já foi sincronizado. Excluir do painel não remove automaticamente o usuário do MikroTik (ele pode continuar ativo até expirar). Deseja continuar?';
+        }
+        if (!window.confirm(msg)) return;
+
+        try {
+            const res = await fetch('../api/v1/lead_delete.php', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': CSRF_TOKEN
+                },
+                body: JSON.stringify({ id })
+            });
+            const data = await res.json();
+            if (!res.ok || data.status !== 'success') {
+                window.alert(data.message || 'Erro ao excluir lead.');
+                return;
+            }
+            window.alert(data.message || 'Lead excluído.');
+            await carregarLeads();
+        } catch (err) {
+            window.alert('Erro de conexão ao excluir lead.');
+        }
     }
 
     document.getElementById('input-busca').addEventListener('input', () => {

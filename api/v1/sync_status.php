@@ -8,7 +8,7 @@ require_once __DIR__ . '/../../config/db.php';
 
 header('Content-Type: application/json');
 header('X-Content-Type-Options: nosniff');
-apply_cors_headers('GET, OPTIONS', 'Content-Type, X-Auth-Token');
+apply_portal_cors_headers('GET, OPTIONS', 'Content-Type, X-Auth-Token');
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(204);
@@ -46,7 +46,7 @@ try {
     }
 
     $stmt = $pdo->prepare("
-        SELECT mikrotik_sync_status, mikrotik_synced_at
+        SELECT mikrotik_sync_status, mikrotik_synced_at, hotspot_username
         FROM leads
         WHERE estabelecimento_id = :estab_id AND cpf_hash = :cpf_hash
         LIMIT 1
@@ -63,9 +63,16 @@ try {
         exit;
     }
 
+    $redirectUrl = parse_redirect_url($ctx['redirect_url'] ?? null);
+    if ($redirectUrl === false) {
+        $redirectUrl = null;
+    }
+
     echo json_encode([
         "status"             => $lead['mikrotik_sync_status'],
         "mikrotik_synced_at" => $lead['mikrotik_synced_at'],
+        "username"           => $lead['hotspot_username'] !== null ? (string) $lead['hotspot_username'] : null,
+        "redirect_url"       => $redirectUrl,
     ]);
 } catch (Throwable $e) {
     http_response_code(500);
