@@ -1,35 +1,72 @@
 name: Deploy Check
 
-# Fiscal externo pós-push (Sprint 10): não acessa banco, não usa secrets,
-# não dispara deploy/migration — apenas confere se o site ficou saudável.
+# Fiscal externo pós-push (Sprint 10, reforçado no hotfix de CORS da Sprint 11):
+# não acessa banco, não usa secrets, não dispara deploy/migration.
+# Confere de fora:
+#   1. health da API com o MESMO build do commit enviado (detecta deploy parado/atrasado);
+#   2. preflight CORS dos endpoints do portal para os gateways MikroTik privados
+#      (o bug que só apareceu em produção);
+#   3. painel e redirecionamento da raiz.
 on:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 jobs:
   healthcheck:
     name: Verificar produção
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
-      - name: Aguardar deploy e conferir health, painel e redirecionamento
+      - name: Checkout (para calcular o build esperado)
+        uses: actions/checkout@v4
+
+      - name: Aguardar deploy e conferir health, CORS, painel e raiz
         shell: bash
         run: |
           set -u
 
           HEALTH_URL="https://api.megatecnologias.com/api/v1/health"
+          CORS_URL="https://api.megatecnologias.com/api/v1"
           ADMIN_URL="https://painel.megatecnologias.com/admin/"
           ROOT_URL="https://megatecnologias.com/"
 
+          # Fingerprint do código deste commit: 12 primeiros hex do SHA-256 de config/app.php.
+          # É o mesmo cálculo feito por api/v1/health.php no servidor.
+          EXPECTED_BUILD=$(sha256sum config/app.php | cut -c1-12)
+          echo "Build esperado deste commit: $EXPECTED_BUILD"
+
           MAX_ATTEMPTS=18
           SLEEP_SECONDS=20
+
+          acao_for() {
+            curl -sS -D - -o /dev/null -X OPTIONS "$1" \
+              -H "Origin: $2" \
+              -H "Access-Control-Request-Method: $3" \
+              -H "Access-Control-Request-Headers: content-type,x-auth-token" \
+              --max-time 15 2>/dev/null \
+              | tr -d '\r' \
+              | awk -F': ' 'tolower($1)=="access-control-allow-origin"{print $2}' \
+              | tail -n1
+          }
+
+          vary_for() {
+            curl -sS -D - -o /dev/null -X OPTIONS "$1" \
+              -H "Origin: $2" \
+              -H "Access-Control-Request-Method: $3" \
+              --max-time 15 2>/dev/null \
+              | tr -d '\r' \
+              | awk -F': ' 'tolower($1)=="vary"{print $2}' \
+              | tail -n1
+          }
 
           for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
             echo "--- Tentativa $attempt/$MAX_ATTEMPTS ($(date -u +%H:%M:%S) UTC) ---"
 
             health_code=$(curl -sS -o /tmp/health.json -w '%{http_code}' --max-time 15 "$HEALTH_URL" || echo "000")
             health_body=$(cat /tmp/health.json 2>/dev/null || true)
+            live_build=$(printf '%s' "$health_body" | sed -n 's/.*"build"[[:space:]]*:[[:space:]]*"\([a-f0-9]*\)".*/\1/p')
 
             admin_code=$(curl -sS -L -o /dev/null -w '%{http_code}' --max-time 15 "$ADMIN_URL" || echo "000")
 
@@ -39,13 +76,47 @@ jobs:
             root_target="${root_location#* }"
             root_final_code=$(curl -sS -L -o /dev/null -w '%{http_code}' --max-time 15 "$ROOT_URL" || echo "000")
 
-            echo "health: HTTP $health_code body: $health_body"
+            echo "health: HTTP $health_code body: $health_body (build vivo: ${live_build:-<ausente>})"
             echo "admin:  HTTP $admin_code"
             echo "raiz:   HTTP $root_code -> ${root_target:-<sem redirect>} (final HTTP $root_final_code)"
 
             health_ok=false
-            if [ "$health_code" = "200" ] && printf '%s' "$health_body" | grep -q '"status":"ok"'; then
+            if [ "$health_code" = "200" ] \
+              && printf '%s' "$health_body" | grep -q '"status":"ok"' \
+              && [ "$live_build" = "$EXPECTED_BUILD" ]; then
               health_ok=true
+            fi
+
+            # Preflight CORS: exatamente o cenário que falhou em produção
+            # (ALLOWED_ORIGINS sem IP privado; portal aberto no gateway MikroTik).
+            cors_fail=""
+            for endpoint_method in "sync.php:POST" "sync_status.php:GET" "visit.php:POST" "mac_check.php:POST"; do
+              endpoint="${endpoint_method%%:*}"
+              method="${endpoint_method##*:}"
+              for origin in "http://172.16.0.1" "http://192.168.88.1" "http://10.0.0.1"; do
+                acao=$(acao_for "$CORS_URL/$endpoint" "$origin" "$method")
+                if [ "$acao" != "$origin" ]; then
+                  cors_fail="${cors_fail}"$'\n'"  $endpoint [$origin] -> ACAO='${acao:-<ausente>}'"
+                fi
+              done
+            done
+
+            vary=$(vary_for "$CORS_URL/sync.php" "http://172.16.0.1" "POST")
+            if ! printf '%s' "$vary" | grep -qi 'origin'; then
+              cors_fail="${cors_fail}"$'\n'"  sync.php [http://172.16.0.1] -> sem Vary: Origin"
+            fi
+
+            public_acao=$(acao_for "$CORS_URL/sync.php" "https://origem-nao-autorizada.example" "POST")
+            if [ -n "$public_acao" ]; then
+              cors_fail="${cors_fail}"$'\n'"  sync.php [origem pública] recebeu ACAO='$public_acao' (deveria negar)"
+            fi
+
+            cors_ok=false
+            if [ -z "$cors_fail" ]; then
+              cors_ok=true
+            else
+              echo "CORS ainda incorreto:"
+              printf '%s\n' "$cors_fail"
             fi
 
             admin_ok=false
@@ -60,8 +131,8 @@ jobs:
               root_ok=true
             fi
 
-            if [ "$health_ok" = true ] && [ "$admin_ok" = true ] && [ "$root_ok" = true ]; then
-              echo "OK: health, painel e redirecionamento da raiz responderam."
+            if [ "$health_ok" = true ] && [ "$cors_ok" = true ] && [ "$admin_ok" = true ] && [ "$root_ok" = true ]; then
+              echo "OK: health com build $EXPECTED_BUILD, CORS do portal, painel e raiz responderam."
               exit 0
             fi
 
@@ -72,8 +143,13 @@ jobs:
 
           echo "FALHA: produção não ficou saudável dentro do tempo esperado."
           echo "URLs verificadas:"
-          echo "  - $HEALTH_URL (esperado HTTP 200 com {\"status\":\"ok\"})"
+          echo "  - $HEALTH_URL (esperado HTTP 200 com {\"status\":\"ok\",\"build\":\"$EXPECTED_BUILD\"})"
+          echo "  - $CORS_URL/{sync,sync_status,visit,mac_check}.php (OPTIONS com Origin privado)"
           echo "  - $ADMIN_URL (esperado HTTP 200/30x)"
           echo "  - $ROOT_URL (esperado redirecionar para o painel)"
-          echo "Últimos status: health=$health_code admin=$admin_code raiz=$root_code final=$root_final_code"
+          echo "Últimos status: health=$health_code build=${live_build:-<ausente>} admin=$admin_code raiz=$root_code final=$root_final_code"
+          echo
+          echo "Se o build vivo for diferente de $EXPECTED_BUILD, o deploy não publicou este commit."
+          echo "Confira no hPanel qual branch está configurada para publicar em public_html/"
+          echo "(deve ser main) e veja o log do deploy/cron em ~/.megahotspot-deploy.log."
           exit 1

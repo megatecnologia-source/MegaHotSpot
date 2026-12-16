@@ -581,8 +581,8 @@ inicial única no hPanel, o dia a dia é só `commit → push na main`.
 | `scripts/deploy_runner.php` | Runner CLI do deploy (cron a cada 1 min). Lock em arquivo fora de `public_html/`, detecção de mudança por hash SHA-256 de `sql/migrations/*.sql` + `sql/schema.sql` + `VERSION`, validação de ambiente (log só de nomes), backup antes de migrar, migrations, seed do superadmin (somente se `superadmins` vazia), `opcache_reset`, health interno, estado JSON e log |
 | `scripts/migrate.php` | Motor de migrations com tabela `schema_migrations` (nome, checksum SHA-256, data). Baseline `000` aplicado e `001`..`012` marcadas como aplicadas; migrations já aplicadas nunca podem ser editadas |
 | `sql/migrations/000_schema_inicial.sql` | Baseline idempotente (`CREATE TABLE IF NOT EXISTS`, sem `DROP`) igual ao schema final |
-| `api/v1/health.php` + `api/v1/.htaccess` | `GET /api/v1/health` → `200 {"status":"ok"}` ou `503 {"status":"error"}` (genérico, sem segredos) |
-| `.github/workflows/deploy-check.yml` | Fiscal externo no push da `main`: tenta por ~6 min health da API, painel e redirecionamento da raiz. Sem secrets, sem banco |
+| `api/v1/health.php` + `api/v1/.htaccess` | `GET /api/v1/health` → `200 {"status":"ok","build":"<sha256 de config/app.php>"}` ou `503 {"status":"error"}` (genérico, sem segredos) |
+| `.github/workflows/deploy-check.yml` | Fiscal externo no push da `main`: tenta por ~6 min health da API (com `build` igual ao commit), preflight CORS do portal para gateways privados, painel e redirecionamento da raiz. Sem secrets, sem banco |
 | `config/env.php`, `config/app.php` | Carrega `.megahotspot.env` fora do `public_html/`; `PAINEL_BASE_URL` e `API_BASE_URL` vindos do ambiente com padrão de produção |
 
 ### 10.2 Chaves de ambiente obrigatórias

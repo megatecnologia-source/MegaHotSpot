@@ -96,6 +96,19 @@ else
 fi
 
 # -----------------------------------------------------------------------------
+# 5b. Regressão do CORS do portal (hotfix Sprint 11)
+#     Reproduz produção: ALLOWED_ORIGINS sem IP privado + preflight do gateway MikroTik.
+# -----------------------------------------------------------------------------
+CORS_LOG=$(mktemp)
+if php tests/sprint11_cors_deploy_test.php >"$CORS_LOG" 2>&1; then
+    ok "regressão CORS do portal: $(tail -n1 "$CORS_LOG")"
+else
+    falha "regressão CORS do portal:"
+    cat "$CORS_LOG"
+fi
+rm -f "$CORS_LOG"
+
+# -----------------------------------------------------------------------------
 # 6. Proteções de servidor (.htaccess)
 # -----------------------------------------------------------------------------
 for arq in .htaccess config/.htaccess sql/.htaccess logs/.htaccess scripts/.htaccess tests/.htaccess uploads/logos/.htaccess; do

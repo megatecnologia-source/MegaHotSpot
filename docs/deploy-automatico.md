@@ -103,6 +103,13 @@ Tudo fica na mesma pasta do `.megahotspot.env` (em produção, normalmente `/hom
    - Conferir: repositório `megatecnologia-source/MegaHotSpot`, branch **`main`**,
      diretório raiz **`public_html`**, deploy automático ligado.
 
+> **Atenção (hotfix de CORS da Sprint 11):** a branch configurada no hPanel precisa ser
+> `main`. Se estiver em uma branch de trabalho antiga, o push na `main` **não** chega em
+> produção — o site continua rodando código velho e o bug reaparece mesmo com os testes
+> locais verdes. O health agora devolve um `build` (SHA-256 de `config/app.php`) e o
+> deploy-check compara esse valor com o commit enviado; divergência = deploy na branch errada.
+> Para conferir na hora: `bash scripts/verificar_producao.sh`.
+
 Depois disso, o hPanel não é mais necessário para deploy.
 
 ---
@@ -115,9 +122,11 @@ Depois disso, o hPanel não é mais necessário para deploy.
    - Hostinger atualiza os arquivos;
    - cron detecta a mudança, faz backup (se houver migration pendente e dados), roda
      migrations pendentes e cria o superadmin se necessário;
-   - GitHub Actions confirma health, painel e redirecionamento da raiz.
+   - GitHub Actions confirma health **com o build do commit enviado**, preflight CORS dos
+     endpoints do portal (gateways MikroTik privados), painel e redirecionamento da raiz.
 4. Se o Actions ficar vermelho: olhar `.megahotspot-deploy.log` no servidor e o log da
-   implantação no hPanel.
+   implantação no hPanel. Se o `build` do health for diferente do commit, a Hostinger está
+   publicando outra branch (ver seção 2, item 5) ou o deploy não rodou.
 
 ### Nova migration
 
@@ -154,12 +163,19 @@ php scripts/migrate.php --status
 
 ## 5. Health checks
 
-- `GET https://api.megatecnologias.com/api/v1/health` → `200 {"status":"ok"}` quando banco,
-  tabelas e `APP_ENCRYPTION_KEY` estão ok; `503 {"status":"error"}` (genérico) caso contrário.
+- `GET https://api.megatecnologias.com/api/v1/health` → `200 {"status":"ok","build":"<12 hex>"}`
+  quando banco, tabelas e `APP_ENCRYPTION_KEY` estão ok; `503 {"status":"error"}` (genérico)
+  caso contrário. O `build` é o SHA-256 (12 primeiros hex) de `config/app.php` lido do disco:
+  identifica **qual código está realmente em produção**, sem expor versão/path/segredo.
 - `GET https://painel.megatecnologias.com/admin/` → login/painel.
 - `GET https://megatecnologias.com/` → redireciona para `PAINEL_BASE_URL/admin/`.
+- Preflight CORS do portal: `OPTIONS` em `sync.php`, `sync_status.php`, `visit.php` e
+  `mac_check.php` com `Origin: http://172.16.0.1` (e demais gateways privados) precisa
+  responder `204` com `Access-Control-Allow-Origin` igual à origem e `Vary: Origin`.
 - GitHub Actions (`.github/workflows/deploy-check.yml`) repete essas checagens por até ~6 min
-  (18 tentativas a cada 20 s) após cada push na `main`.
+  (18 tentativas a cada 20 s) após cada push na `main`, incluindo a comparação do `build`.
+- Verificação manual equivalente: `bash scripts/verificar_producao.sh`
+  (use `SKIP_BUILD=1` se o checkout local não for o commit publicado).
 
 ---
 
@@ -185,6 +201,8 @@ php scripts/migrate.php --status
 | Cron não faz nada | hash igual ao estado `ok` | normal: só roda quando muda algo em `sql/` ou `VERSION` |
 | Actions vermelho, health 503 | banco/env incorretos ou cron não rodou | conferir log e estado; testar o comando do cron manualmente no hPanel |
 | Health 200 mas painel não abre | permissões de arquivos no deploy | conferir permissões `755`/`644` e o log da implantação |
+| Cadastro do portal: `Falha de comunicação com o servidor` e preflight 204 sem `Access-Control-Allow-Origin` para `http://172.16.0.1`/`192.168.x.x`/`10.x.x.x` | produção rodando código anterior à Sprint 11 (deploy parado ou branch errada) | comparar `build` do health com `sha256sum config/app.php`; publicar o commit na branch configurada no hPanel (deve ser `main`); rodar `bash scripts/verificar_producao.sh` |
+| `build` do health diferente do commit enviado | hPanel publica outra branch ou webhook/deploy não rodou | corrigir a branch no hPanel para `main`, forçar o deploy e conferir o log; o Actions fica vermelho enquanto divergir |
 
 ---
 

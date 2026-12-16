@@ -158,6 +158,12 @@ Ordem de precedência do carregamento: variável já existente no ambiente (hPan
 
 > Repositório privado: configurar o deploy key/credencial que o hPanel pedir no próprio painel.
 
+> **Branch de deploy é contrato.** Se o hPanel estiver apontando para uma branch de trabalho,
+> os pushes na `main` não publicam nada e a produção fica em código antigo. Para detectar:
+> `GET /api/v1/health` devolve `build` (12 hex do SHA-256 de `config/app.php`); compare com
+> `sha256sum config/app.php` do commit publicado. O `deploy-check.yml` faz essa comparação
+> automaticamente. Verificação manual: `bash scripts/verificar_producao.sh`.
+
 ---
 
 ## 8. Passo 6 — Primeiro pull, estrutura e permissões
@@ -292,6 +298,7 @@ backup `.sql` ou chave de criptografia.
 | `Falha na conexão com o banco de dados.` | variáveis ausentes/erradas | revisar `~/.megahotspot.env` e privilégios do usuário MySQL |
 | `Chave de criptografia não configurada.` | `APP_ENCRYPTION_KEY` ausente ou inválida | gerar com `openssl rand -base64 32` (32 bytes em base64) |
 | CORS bloqueando painel | `ALLOWED_ORIGINS` sem o subdomínio correto | incluir `https://painel.megatecnologias.com` e `https://api.megatecnologias.com` |
+| Portal não cadastra (`Falha de comunicação com o servidor`) e preflight 204 sem `Access-Control-Allow-Origin` só para IP privado | produção rodando código antigo (Sprint 10 ou anterior); o CORS de gateway privado da Sprint 11 não foi publicado | conferir `build` do `/api/v1/health`; garantir hPanel na branch `main`; publicar o commit e rodar `bash scripts/verificar_producao.sh` |
 | Webhook não dispara deploy | URL/evento errado ou repositório privado sem credencial | GitHub → Webhooks → Redeliver; conferir deploy key no hPanel |
 | Logo não aparece no portal | arquivo não subiu em `uploads/logos/` | conferir permissões e refazer upload no Super-Admin |
 | Zip do portal sem CSS/JS | `hotspot/` ausente no servidor | confirmar que o pull trouxe `hotspot/` (é necessário, mesmo bloqueado) |

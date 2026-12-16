@@ -6,6 +6,10 @@
  *
  * Responde JSON genérico: sucesso quando banco + ambiente estão ok,
  * erro genérico (503) caso contrário. Sem segredo, sem caminho, sem versão.
+ *
+ * O campo `build` é um fingerprint público (12 primeiros hex do SHA-256 de
+ * config/app.php). Ele existe para o deploy-check externo detectar produção
+ * rodando uma versão antiga (ex.: branch de deploy diferente da main).
  */
 
 require_once __DIR__ . '/../../config/env.php';
@@ -35,6 +39,22 @@ $requiredTables = [
     'schema_migrations',
 ];
 
+/**
+ * Fingerprint do código implantado: SHA-256 de config/app.php (12 hex).
+ * Lido direto do disco, sem depender de opcache, para refletir o arquivo
+ * que realmente está em public_html/.
+ */
+function megahotspot_build_id(): string
+{
+    $appFile = dirname(__DIR__, 2) . '/config/app.php';
+    clearstatcache(true, $appFile);
+    $source = @file_get_contents($appFile);
+
+    return is_string($source) && $source !== ''
+        ? substr(hash('sha256', $source), 0, 12)
+        : 'unknown';
+}
+
 try {
     // Ambiente: chave de criptografia precisa ser válida (fail-closed).
     get_encryption_key();
@@ -52,7 +72,7 @@ try {
     }
 
     http_response_code(200);
-    echo json_encode(['status' => 'ok']);
+    echo json_encode(['status' => 'ok', 'build' => megahotspot_build_id()]);
 } catch (Throwable $e) {
     http_response_code(503);
     echo json_encode(['status' => 'error']);
