@@ -174,6 +174,7 @@ try {
         "leads"      => $leads,
     ]);
 } catch (Throwable $e) {
+    log_internal_error('leads', $e);
     http_response_code(500);
     echo json_encode(["status" => "error", "message" => "Erro interno no servidor."]);
 }

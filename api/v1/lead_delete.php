@@ -93,6 +93,7 @@ try {
     if (isset($pdo) && $pdo instanceof PDO && $pdo->inTransaction()) {
         $pdo->rollBack();
     }
+    log_internal_error('lead_delete', $e);
     http_response_code(500);
     echo json_encode(["status" => "error", "message" => "Erro interno no servidor."]);
 }

@@ -13,6 +13,7 @@
  * - Limpa a marca must_change_password e registra em audit_logs.
  */
 require_once __DIR__ . '/../../config/security.php';
+require_once __DIR__ . '/../../config/app.php';
 secure_session_start();
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -107,6 +108,7 @@ try {
     if (isset($pdo) && $pdo->inTransaction()) {
         $pdo->rollBack();
     }
+    log_internal_error('superadmin_password', $e);
     http_response_code(500);
     echo json_encode(["status" => "error", "message" => "Erro interno no servidor."]);
 }

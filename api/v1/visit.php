@@ -187,6 +187,7 @@ try {
         "needs_revalidation" => $needsRevalidation,
     ]);
 } catch (Throwable $e) {
+    log_internal_error('visit', $e);
     http_response_code(500);
     echo json_encode(["status" => "error", "message" => "Erro interno no servidor."]);
 }

@@ -75,6 +75,7 @@ try {
         "redirect_url"       => $redirectUrl,
     ]);
 } catch (Throwable $e) {
+    log_internal_error('sync_status', $e);
     http_response_code(500);
     echo json_encode(["status" => "error", "message" => "Erro interno no servidor."]);
 }

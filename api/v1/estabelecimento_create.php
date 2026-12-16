@@ -146,6 +146,7 @@ try {
     if (isset($pdo) && $pdo instanceof PDO && $pdo->inTransaction()) {
         $pdo->rollBack();
     }
+    log_internal_error('estabelecimento_create', $e);
     http_response_code(500);
     echo json_encode(["status" => "error", "message" => "Erro ao criar estabelecimento."]);
 }

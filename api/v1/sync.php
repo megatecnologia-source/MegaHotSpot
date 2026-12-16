@@ -196,7 +196,7 @@ try {
             data_atualizacao        = NOW()
     ");
 
-    $upsertStmt->execute([
+    $upsertParams = [
         ':estab_id'         => $estabelecimentoId,
         ':loc_id'           => $locationId,
         ':cpf_masked'       => $cpfMasked,
@@ -212,7 +212,24 @@ try {
         ':genero'           => $genero,
         ':mac'              => $macDb,
         ':senha_enc'        => $senhaEncrypted,
-    ]);
+    ];
+
+    // Concorrência/recadastro em outra unidade pode colidir com o índice único de
+    // username. Em vez de responder 500 e perder o cadastro, tenta o próximo sufixo
+    // numérico (mantém o formato nome+4 dígitos).
+    $baseHotspotUsername = $hotspotUsername;
+    for ($upsertAttempt = 0; ; $upsertAttempt++) {
+        try {
+            $upsertStmt->execute($upsertParams);
+            break;
+        } catch (Throwable $upsertEx) {
+            if (!is_duplicate_key_error($upsertEx) || $upsertAttempt >= 4) {
+                throw $upsertEx;
+            }
+            $hotspotUsername = $baseHotspotUsername . ($upsertAttempt + 2);
+            $upsertParams[':hotspot_username'] = $hotspotUsername;
+        }
+    }
 
     if ($existingLead) {
         $leadId = (int) $existingLead['id'];
@@ -286,7 +303,8 @@ try {
                 $stmtSynced->execute([':id' => $leadId]);
             }
         } catch (Throwable $routerEx) {
-            // Silenciosamente mantém 'pending' para o Scheduler Pull
+            // Falha de push não derruba o cadastro (o Pull assume), mas fica registrada.
+            log_internal_error('sync push mikrotik lead ' . $leadId, $routerEx);
         }
     }
 
@@ -305,6 +323,7 @@ try {
     if (isset($pdo) && $pdo instanceof PDO && $pdo->inTransaction()) {
         $pdo->rollBack();
     }
+    log_internal_error('sync', $e);
     http_response_code(500);
     echo json_encode(["status" => "error", "message" => "Erro interno no servidor."]);
 }

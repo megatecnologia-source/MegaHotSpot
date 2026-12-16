@@ -145,6 +145,12 @@ Use o arquivo `mikrotik/mega-hotspot-sync.rsc` que vem no ZIP da unidade (ou cop
 5. **Source:** colar o conteúdo de `mikrotik/mega-hotspot-sync.rsc`
 6. Substituir `SUBSTITUIR_PELO_TOKEN_DA_UNIDADE` pelo **Token da Unidade (`location`)** exibido no Super-Admin (ou token do estabelecimento em unidades legadas). Nunca versionar o token real.
 
+> **Nota (hotfix de pull):** o token legado do estabelecimento continua aceito, mas quando o
+> estabelecimento tem **exatamente uma unidade ativa** a API resolve sozinha para essa unidade
+> (o lead deixa de nascer como "Padrão"). Mesmo assim, prefira sempre o **Token da Unidade**:
+> com duas ou mais unidades ativas o token do estabelecimento não identifica a unidade e o pull
+> pode devolver usuários de unidades diferentes.
+
 ### 9.2 — Criar o Scheduler (30s)
 ```routeros
 /system scheduler add name=mega-hotspot-sync interval=30s on-event=mega-hotspot-sync policy=read,write,test comment="Mega Hotspot - Sync Pull"

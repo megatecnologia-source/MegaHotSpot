@@ -4,6 +4,7 @@
  * Endpoint de autenticação para o superadmin.
  */
 require_once __DIR__ . '/../../config/security.php';
+require_once __DIR__ . '/../../config/app.php';
 secure_session_start();
 header('Content-Type: application/json');
 
@@ -44,6 +45,7 @@ try {
         echo json_encode(["status" => "error", "message" => "Credenciais inválidas."]);
     }
 } catch (Throwable $e) {
+    log_internal_error('superlogin', $e);
     http_response_code(500);
     echo json_encode(["status" => "error", "message" => "Erro interno no servidor."]);
 }

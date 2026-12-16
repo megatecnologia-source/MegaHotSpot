@@ -89,6 +89,7 @@ try {
 
     echo json_encode(["status" => "success", "id" => $locationId, "token" => $token]);
 } catch (Throwable $e) {
+    log_internal_error('location_create', $e);
     http_response_code(500);
     echo json_encode(["status" => "error", "message" => "Erro ao criar unidade."]);
 }

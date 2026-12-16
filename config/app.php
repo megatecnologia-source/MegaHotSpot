@@ -144,6 +144,58 @@ function get_user_agent(): string
 }
 
 /**
+ * Registra um erro interno no log do servidor (PHP error_log) e, quando possível,
+ * em logs/app.log (fora do alcance da web, com rotação simples em ~1 MB).
+ *
+ * Nunca expõe o detalhe ao visitante e nunca grava CPF/token/senha: sequências de
+ * 11 dígitos são mascaradas como defesa extra. Use no catch que responde 500.
+ */
+function log_internal_error(string $context, Throwable $e): void
+{
+    $message = sprintf(
+        '[MegaHotspot] %s: %s: %s (%s:%d)',
+        $context,
+        get_class($e),
+        $e->getMessage(),
+        basename($e->getFile()),
+        $e->getLine()
+    );
+    $message = preg_replace('/\b\d{11}\b/', '***', $message) ?? $message;
+
+    error_log($message);
+
+    $dir = dirname(__DIR__) . '/logs';
+    if (!is_dir($dir) || !is_writable($dir)) {
+        return;
+    }
+
+    $path = $dir . '/app.log';
+    if (is_file($path) && @filesize($path) > 1048576) {
+        @rename($path, $path . '.1');
+    }
+    @file_put_contents($path, '[' . gmdate('c') . '] ' . $message . "\n", FILE_APPEND | LOCK_EX);
+}
+
+/**
+ * Identifica violação do índice único de username (MySQL 1062 / SQLite UNIQUE).
+ * Usado para repetir a geração com sufixo em caso de concorrência entre pulls.
+ */
+function is_duplicate_key_error(Throwable $e): bool
+{
+    if ($e instanceof PDOException && isset($e->errorInfo[1]) && (int) $e->errorInfo[1] === 1062) {
+        return true;
+    }
+
+    $message = $e->getMessage();
+    if (stripos($message, 'Duplicate entry') !== false
+        && stripos($message, 'uq_leads_estab_location_username') !== false) {
+        return true;
+    }
+
+    return stripos($message, 'UNIQUE constraint failed: leads.') !== false;
+}
+
+/**
  * Valida formato de CPF (11 dígitos e dígitos verificadores).
  */
 function is_valid_cpf(string $cpf): bool
@@ -290,7 +342,12 @@ function normalize_username_first_name(string $nome): string
 
 /**
  * Gera username do hotspot: primeiro nome normalizado + 4 últimos dígitos do WhatsApp,
- * com sufixo numérico sequencial (2, 3, ...) em caso de colisão na mesma unidade.
+ * com sufixo numérico sequencial (2, 3, ...) em caso de colisão.
+ *
+ * Escopo da unicidade: a unidade (location_id) quando o token é da unidade. Quando
+ * `$locationId` é NULL (token legado do estabelecimento), a unicidade é do
+ * estabelecimento inteiro, porque o mesmo roteador recebe leads de todas as unidades
+ * nesse modo — evita o roteador criar dois usuários com o mesmo nome e senhas diferentes.
  */
 function generate_hotspot_username(
     PDO $pdo,
@@ -312,20 +369,23 @@ function generate_hotspot_username(
     if ($locationId !== null) {
         $sql .= " AND location_id = :loc";
         $params[':loc'] = $locationId;
-    } else {
-        $sql .= " AND location_id IS NULL";
     }
     if ($ignoreLeadId !== null && $ignoreLeadId > 0) {
         $sql .= " AND id <> :ignore_id";
         $params[':ignore_id'] = $ignoreLeadId;
     }
-    $sql .= " AND hotspot_username IS NOT NULL AND hotspot_username <> ''";
+    $sql .= " AND hotspot_username IS NOT NULL AND TRIM(hotspot_username) <> ''";
 
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
     $used = [];
     foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $existingUsername) {
-        $used[strtolower((string) $existingUsername)] = true;
+        // TRIM/case: o índice único do MySQL (utf8mb4_unicode_ci) ignora caixa e
+        // espaços à direita; normalizar aqui evita colisão 1062 em dados legados.
+        $normalized = strtolower(trim((string) $existingUsername));
+        if ($normalized !== '') {
+            $used[$normalized] = true;
+        }
     }
 
     if (!isset($used[strtolower($base)])) {
@@ -362,6 +422,12 @@ function legacy_lead_cpf_username(array $lead): ?string
 
 /**
  * Garante que um lead tenha hotspot_username persistido (gera e salva se ainda for legado).
+ *
+ * O pull do MikroTik pode rodar em paralelo (scheduler + execução manual). Se duas
+ * requisições gerarem o mesmo username para leads diferentes da mesma unidade, o
+ * índice único `uq_leads_estab_location_username` rejeita a segunda gravação (1062).
+ * Aqui a colisão é tratada com novo sufixo em vez de virar HTTP 500. Ao final,
+ * devolve o valor realmente persistido (inclusive se outra requisição gravou antes).
  */
 function ensure_lead_hotspot_username(PDO $pdo, array $lead): string
 {
@@ -373,6 +439,7 @@ function ensure_lead_hotspot_username(PDO $pdo, array $lead): string
     $leadId  = (int) ($lead['id'] ?? 0);
     $estabId = (int) ($lead['estabelecimento_id'] ?? 0);
     $locId   = isset($lead['location_id']) && $lead['location_id'] !== null ? (int) $lead['location_id'] : null;
+
     $username = generate_hotspot_username(
         $pdo,
         $estabId,
@@ -382,15 +449,40 @@ function ensure_lead_hotspot_username(PDO $pdo, array $lead): string
         $leadId > 0 ? $leadId : null
     );
 
-    if ($leadId > 0) {
-        $stmt = $pdo->prepare("
-            UPDATE leads SET hotspot_username = :username
-            WHERE id = :id AND (hotspot_username IS NULL OR hotspot_username = '')
-        ");
-        $stmt->execute([':username' => $username, ':id' => $leadId]);
+    if ($leadId <= 0) {
+        return $username;
     }
 
-    return $username;
+    $stmtUpdate = $pdo->prepare("
+        UPDATE leads SET hotspot_username = :username
+        WHERE id = :id AND (hotspot_username IS NULL OR TRIM(hotspot_username) = '')
+    ");
+
+    $persisted = false;
+    $baseUser  = $username;
+    for ($attempt = 0; $attempt < 6; $attempt++) {
+        try {
+            $stmtUpdate->execute([':username' => $username, ':id' => $leadId]);
+            $persisted = true;
+            break;
+        } catch (Throwable $e) {
+            if (!is_duplicate_key_error($e)) {
+                throw $e;
+            }
+            // Outra requisição gravou o mesmo username: tenta o próximo sufixo.
+            $username = $baseUser . ($attempt + 2);
+        }
+    }
+
+    // Se outra requisição persistiu primeiro (ou a linha já tinha valor), usa o valor do banco.
+    $stmtRead = $pdo->prepare("SELECT hotspot_username FROM leads WHERE id = :id");
+    $stmtRead->execute([':id' => $leadId]);
+    $current = trim((string) $stmtRead->fetchColumn());
+    if ($current !== '') {
+        return $current;
+    }
+
+    return $persisted ? $username : '';
 }
 
 /**
@@ -431,8 +523,32 @@ function lead_needs_revalidation(?string $dataAtualizacao, ?string $dataCadastro
 }
 
 /**
+ * Retorna a única unidade ativa do estabelecimento (ou null se houver 0 ou 2+).
+ * Usado no fallback do token legado do estabelecimento: com uma única unidade, o
+ * lead nasce nela em vez de ficar com location_id NULL ("Padrão" no painel).
+ */
+function establishment_single_active_location(PDO $pdo, int $estabelecimentoId): ?array
+{
+    $stmt = $pdo->prepare("
+        SELECT id, nome, cliente_token, mikrotik_ip, mikrotik_port, mikrotik_api_user,
+               mikrotik_api_pass_encrypted, mikrotik_profile, redirect_url
+        FROM locations
+        WHERE estabelecimento_id = :estab AND ativo = 1
+        ORDER BY id ASC
+        LIMIT 2
+    ");
+    $stmt->execute([':estab' => $estabelecimentoId]);
+    $rows = $stmt->fetchAll();
+    return count($rows) === 1 ? $rows[0] : null;
+}
+
+/**
  * Resolve estabelecimento + location a partir do X-Auth-Token.
- * Prioriza locations.cliente_token e usa estabelecimentos.cliente_token como fallback.
+ *
+ * Prioriza `locations.cliente_token`. O token legado do estabelecimento continua
+ * aceito, mas quando o estabelecimento tem exatamente uma unidade ativa o contexto
+ * assume essa unidade (inclusive configuração MikroTik/redirect), para que o lead
+ * seja criado na unidade correta. Com 0 ou 2+ unidades, mantém location_id NULL.
  */
 function resolve_token_context(PDO $pdo, string $token): ?array
 {
@@ -482,7 +598,33 @@ function resolve_token_context(PDO $pdo, string $token): ?array
     ");
     $stmtEst->execute([':token' => $token]);
     $est = $stmtEst->fetch();
-    return $est ?: null;
+    if (!$est) {
+        return null;
+    }
+
+    $single = establishment_single_active_location($pdo, (int) $est['estabelecimento_id']);
+    if ($single !== null) {
+        $est['location_id']   = (int) $single['id'];
+        $est['location_nome'] = (string) $single['nome'];
+
+        // Se a unidade já tem MikroTik próprio configurado, usa o bloco dela
+        // (ip/porta/usuário/senha/profile). Sem IP, mantém o do estabelecimento,
+        // que é como os setups legados de unidade única funcionam.
+        if (trim((string) ($single['mikrotik_ip'] ?? '')) !== '') {
+            $est['mikrotik_ip']                 = $single['mikrotik_ip'];
+            $est['mikrotik_port']               = (int) $single['mikrotik_port'];
+            $est['mikrotik_api_user']           = $single['mikrotik_api_user'];
+            $est['mikrotik_api_pass_encrypted'] = $single['mikrotik_api_pass_encrypted'];
+            if (trim((string) ($single['mikrotik_profile'] ?? '')) !== '') {
+                $est['mikrotik_profile'] = $single['mikrotik_profile'];
+            }
+        }
+        if (!empty($single['redirect_url'])) {
+            $est['redirect_url'] = $single['redirect_url'];
+        }
+    }
+
+    return $est;
 }
 
 /**

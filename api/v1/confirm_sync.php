@@ -120,6 +120,7 @@ try {
         "received" => $received,
     ]);
 } catch (Throwable $e) {
+    log_internal_error('confirm_sync', $e);
     http_response_code(500);
     echo json_encode(["status" => "error", "message" => "Erro interno."]);
 }

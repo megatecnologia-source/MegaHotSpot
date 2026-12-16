@@ -4,6 +4,7 @@
  * Exportação de leads em CSV (UTF-8 com BOM), com CPF mascarado e dados de visitas.
  */
 require_once __DIR__ . '/../../config/security.php';
+require_once __DIR__ . '/../../config/app.php';
 require_once __DIR__ . '/../../config/crypto.php';
 require_once __DIR__ . '/../../config/db.php';
 
@@ -100,6 +101,7 @@ try {
     fclose($out);
     exit;
 } catch (Throwable $e) {
+    log_internal_error('export', $e);
     http_response_code(500);
     exit("Erro ao exportar dados.");
 }

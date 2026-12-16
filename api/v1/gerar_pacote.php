@@ -50,6 +50,17 @@ try {
         if (!$est) {
             exit("Estabelecimento não encontrado.");
         }
+
+        // Pacote legado do estabelecimento: com uma única unidade ativa, usa o token
+        // dela para que o portal crie o lead na unidade (nunca em "Padrão").
+        $single = establishment_single_active_location($pdo, (int) $est['id']);
+        if ($single !== null) {
+            $location = [
+                'id'    => (int) $single['id'],
+                'nome'  => (string) $single['nome'],
+                'token' => (string) $single['cliente_token'],
+            ];
+        }
     }
 
     $tokenUso     = $location ? $location['token'] : $est['cliente_token'];
@@ -176,5 +187,7 @@ try {
     unlink($tmpFile);
     exit;
 } catch (Throwable $e) {
+    log_internal_error('gerar_pacote', $e);
+    http_response_code(500);
     exit("Erro ao gerar pacote.");
 }

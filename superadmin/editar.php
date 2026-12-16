@@ -43,7 +43,21 @@ $hasMkPass = !empty($est['mikrotik_api_pass_encrypted']) || !empty($est['mikroti
 <nav class="topbar">
     <a class="brand" href="index.php">Mega Hotspot <small>Super Admin</small></a>
     <div class="topbar-actions">
-        <a href="../api/v1/gerar_pacote.php?id=<?= $id ?>" class="btn btn-sm btn-success">Download Pacote ZIP (Fallback)</a>
+        <?php
+        $hasActiveLocation = false;
+        foreach ($locations as $locCheck) {
+            if (!empty($locCheck['ativo'])) {
+                $hasActiveLocation = true;
+                break;
+            }
+        }
+        ?>
+        <?php if (!$hasActiveLocation): ?>
+            <a href="../api/v1/gerar_pacote.php?id=<?= $id ?>" class="btn btn-sm btn-success"
+               title="Pacote legado sem unidade. Cadastre uma unidade e use o Pacote ZIP dela.">
+                Pacote ZIP do Estabelecimento (legado)
+            </a>
+        <?php endif; ?>
         <a href="index.php" class="btn btn-sm">Voltar</a>
     </div>
 </nav>
@@ -53,8 +67,12 @@ $hasMkPass = !empty($est['mikrotik_api_pass_encrypted']) || !empty($est['mikroti
         <div class="card-header">
             <h1 class="page-title">Editar: <?= htmlspecialchars($est['nome']) ?></h1>
             <div class="text-end">
-                <span class="field-label d-block">Token Fallback do Estabelecimento</span>
+                <span class="field-label d-block">Token legado do estabelecimento</span>
                 <code class="fw-bold"><?= htmlspecialchars($est['cliente_token']) ?></code>
+                <div class="small muted mt-1">
+                    Compatibilidade apenas. No portal e no script do MikroTik use o
+                    <strong>Token da Unidade</strong> (seção 5).
+                </div>
             </div>
         </div>
 
